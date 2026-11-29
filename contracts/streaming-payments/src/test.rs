@@ -5848,7 +5848,13 @@ fn hot_path_footprint_harness() {
     let mem_withdraw = f.env.cost_estimate().budget().memory_bytes_cost();
     measured("withdraw", cpu_withdraw, mem_withdraw);
     assert!(
-        cpu_withdraw <= 480_000,
+        // 480k pre-rate-swaps; the claim guard now reads the `StreamSwap` side
+        // key (absent for an unswapped stream, and a missing persistent key is
+        // metered too) so a swapped leg is refused before any effect. Same
+        // trade-off as the `StreamPause` / `RateSegments` side keys: one lookup
+        // instead of a new `Stream` field that would change every stored
+        // record's layout.
+        cpu_withdraw <= 495_000,
         "withdraw exceeded budget: {}",
         cpu_withdraw
     );
@@ -5870,8 +5876,9 @@ fn hot_path_footprint_harness() {
         // the merged rate-renegotiation code path another ~3K of hot-path
         // instructions through shared validation helpers, and the routed refund
         // one more persistent-key read; the pause side-key check (#24) another;
-        // receivables/hooks liquidation checks another.
-        cpu_cancel <= 680_000,
+        // receivables/hooks liquidation checks another, and the rate-swap
+        // unwind hook one `StreamSwap` lookup (a missing key is metered too).
+        cpu_cancel <= 695_000,
         "cancel_stream exceeded budget: {}",
         cpu_cancel
     );
@@ -5888,9 +5895,10 @@ fn hot_path_footprint_harness() {
         // 560k before #574; a withdraw_max that *depletes* the stream now
         // also writes both parties' reputation records (two persistent
         // read/write pairs with TTL extension, a refills lookup, and two
-        // ReputationUpdated events, ~182k). Non-depleting claims are
+        // ReputationUpdated events, ~182k), and the rate-swap claim guard adds
+        // the shared `StreamSwap` lookup (~6k). Non-depleting claims are
         // unaffected: the credit fires only on the depletion transition.
-        cpu_withdraw_max <= 750_000,
+        cpu_withdraw_max <= 760_000,
         "withdraw_max exceeded budget: {}",
         cpu_withdraw_max
     );
@@ -11229,9 +11237,10 @@ fn withdraw_many_footprint_harness() {
     // `StreamPause` side key (8,422,620 measured, 7,213,732 without it).
     // #574: every entry that *depletes* its stream also writes both
     // parties' reputation records (~250k per depleted stream, measured
-    // 19,042,329 for a full batch of depletions). The batch still costs
-    // less than the sum of its single claims and stays far below the
-    // 100M ceiling.
+    // 19,042,329 for a full batch of depletions). Rate swaps (#568) add one
+    // more shared `StreamSwap` lookup per entry (~6k each, 15,112,213 for the
+    // batch without reputation) on top of that, which still leaves the batch
+    // below the sum of its single claims and far under the 100M ceiling.
     assert!(
         batch_cpu <= 20_000_000,
         "withdraw_many of {MAX_WITHDRAW_BATCH} streams exceeded budget: {batch_cpu}"
