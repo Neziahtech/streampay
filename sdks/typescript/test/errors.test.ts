@@ -198,7 +198,7 @@ test("every contract error code has an exact SDK mapping", () => {
 test("retired contract codes are explicitly represented", () => {
   assert.deepEqual(
     [...RETIRED_CONTRACT_ERROR_CODES].sort((a, b) => a - b),
-    [2, 3, 126, 127, 128, 129]
+    [2, 3, 126, 127, 128, 129, 165]
   );
   assert.deepEqual(contractErrorMapping(2), {
     code: 2,

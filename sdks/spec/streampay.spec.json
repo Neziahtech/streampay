@@ -164,6 +164,10 @@
       "value": 2,
       "type": "u32"
     },
+    "SWAP_PROPOSAL_TTL_SECONDS": {
+      "value": 604800,
+      "type": "u64"
+    },
     "SWEEP_GRACE_SECONDS": {
       "value": 2592000,
       "type": "u64"
@@ -857,6 +861,106 @@
       ],
       "returns": {
         "vec": "RateSegment"
+      },
+      "error": null,
+      "mutating": false
+    },
+    {
+      "name": "propose_swap",
+      "doc": "Proposes a two-party rate swap between `stream_a` and `stream_b` and\nreturns the new swap id.\n\nThe caller must be the sender of one leg and their authorization is\nrequired; the counterparty is the other leg's sender. Both streams must\nbe `Active`, share one token, have distinct ids and senders, be free of\nany other swap link, and still have window left. No accounting field\nchanges at proposal time: the offer lives under its own storage key for\n[`SWAP_PROPOSAL_TTL_SECONDS`] and takes effect only on acceptance.",
+      "args": [
+        {
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "name": "stream_a",
+          "type": "u64"
+        },
+        {
+          "name": "stream_b",
+          "type": "u64"
+        }
+      ],
+      "returns": "u64",
+      "error": "StreamError",
+      "mutating": true
+    },
+    {
+      "name": "accept_swap",
+      "doc": "Accepts a pending swap as its named counterparty, activating net\nsettlement from the current instant onward.\n\nThe acceptance boundary is recorded as each leg's baseline, so accrual\nbefore it stays with the leg's own recipient and is never netted.",
+      "args": [
+        {
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "name": "swap_id",
+          "type": "u64"
+        }
+      ],
+      "returns": "void",
+      "error": "StreamError",
+      "mutating": true
+    },
+    {
+      "name": "settle_swap",
+      "doc": "Settles a swap pair up to now, moving only the net difference between\nthe two legs' accruals.\n\nEither sender may settle. At most one transfer happens: the larger\nleg's escrow pays the smaller leg's recipient; the offset is booked as a\nrefund credit to each sender rather than transferred gross.",
+      "args": [
+        {
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "name": "swap_id",
+          "type": "u64"
+        }
+      ],
+      "returns": "void",
+      "error": "StreamError",
+      "mutating": true
+    },
+    {
+      "name": "unwind_swap",
+      "doc": "Unwinds a swap: settles it to now, refunds both offset credits to the\nlegs' senders and restores each stream's original routing.\n\nEither sender may unwind at any time; after either leg's window elapsed\nanyone may, so an expired swap can never strand a leg. Cancelling either\nleg unwinds the pair through the same path before the cancel split.",
+      "args": [
+        {
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "name": "swap_id",
+          "type": "u64"
+        }
+      ],
+      "returns": "void",
+      "error": "StreamError",
+      "mutating": true
+    },
+    {
+      "name": "get_swap",
+      "doc": "Read-only view of a stored swap, including its parent↔leg links.",
+      "args": [
+        {
+          "name": "swap_id",
+          "type": "u64"
+        }
+      ],
+      "returns": "RateSwap",
+      "error": "StreamError",
+      "mutating": false
+    },
+    {
+      "name": "stream_swap",
+      "doc": "The swap id linked to a stream, if any (pending or active).",
+      "args": [
+        {
+          "name": "stream_id",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "option": "u64"
       },
       "error": null,
       "mutating": false
@@ -3741,6 +3845,97 @@
       ]
     },
     {
+      "name": "RateSwap",
+      "doc": "A two-party rate swap linking two sibling streams.\n\nStored under [`DataKey::Swap`]; each leg points back through\n[`DataKey::StreamSwap`], so the parent↔leg link is readable from either\nside.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "stream_a",
+          "type": "u64",
+          "doc": "Leg A: its accrual is routed to leg B's recipient while swapped."
+        },
+        {
+          "name": "stream_b",
+          "type": "u64",
+          "doc": "Leg B: its accrual is routed to leg A's recipient while swapped."
+        },
+        {
+          "name": "proposed_by",
+          "type": "address",
+          "doc": "The party that proposed the swap (sender of one leg)."
+        },
+        {
+          "name": "counterparty",
+          "type": "address",
+          "doc": "The other party (sender of the other leg), whose acceptance executes."
+        },
+        {
+          "name": "expires_at",
+          "type": "u64",
+          "doc": "Ledger timestamp at or after which the offer is stale."
+        },
+        {
+          "name": "status",
+          "type": "SwapStatus",
+          "doc": ""
+        },
+        {
+          "name": "executed_at",
+          "type": "u64",
+          "doc": "Ledger timestamp at which the swap became active (0 while pending)."
+        },
+        {
+          "name": "unwound_at",
+          "type": "u64",
+          "doc": "Ledger timestamp at which the swap was unwound (0 before that)."
+        },
+        {
+          "name": "baseline_a",
+          "type": "i128",
+          "doc": "Leg A's cumulative accrual at execution; pre-swap accrual is never netted."
+        },
+        {
+          "name": "baseline_b",
+          "type": "i128",
+          "doc": "Leg B's cumulative accrual at execution."
+        },
+        {
+          "name": "withdrawn_a_at_exec",
+          "type": "i128",
+          "doc": "Leg A's `withdrawn` at execution, so the pre-swap claim stays derivable."
+        },
+        {
+          "name": "withdrawn_b_at_exec",
+          "type": "i128",
+          "doc": "Leg B's `withdrawn` at execution."
+        },
+        {
+          "name": "settled_a",
+          "type": "i128",
+          "doc": "Leg A's cumulative accrual already discharged by the swap."
+        },
+        {
+          "name": "settled_b",
+          "type": "i128",
+          "doc": "Leg B's cumulative accrual already discharged by the swap."
+        },
+        {
+          "name": "refund_a",
+          "type": "i128",
+          "doc": "Netted offset still owed back to leg A's sender."
+        },
+        {
+          "name": "refund_b",
+          "type": "i128",
+          "doc": "Netted offset still owed back to leg B's sender."
+        }
+      ]
+    },
+    {
       "name": "StreamTemplate",
       "doc": "Immutable, versioned stream template preset.",
       "fields": [
@@ -4070,6 +4265,25 @@
         {
           "name": "Depleted",
           "doc": "Fully streamed and fully withdrawn. Terminal."
+        }
+      ]
+    },
+    {
+      "name": "SwapStatus",
+      "doc": "Lifecycle of a rate swap.",
+      "encoding": "symbol",
+      "cases": [
+        {
+          "name": "Pending",
+          "doc": "Proposed by one party, awaiting the counterparty's acceptance."
+        },
+        {
+          "name": "Active",
+          "doc": "Accepted: both legs' accrual is netted and routed to the peer recipient."
+        },
+        {
+          "name": "Unwound",
+          "doc": "Settled up and closed; both streams are back on their own routing."
         }
       ]
     }
@@ -6323,6 +6537,45 @@
       ]
     },
     {
+      "name": "SwapProposed",
+      "topic": "swap_proposed",
+      "doc": "Emitted when one stream party proposes exchanging the rate legs of two\nsibling streams. Nothing changes about either stream until the named\ncounterparty accepts; `stream_a` / `stream_b` are the parent↔leg links.",
+      "topicFields": [
+        {
+          "name": "swap_id",
+          "type": "u64",
+          "doc": ""
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "stream_a",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "stream_b",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "proposed_by",
+          "type": "address",
+          "doc": ""
+        },
+        {
+          "name": "counterparty",
+          "type": "address",
+          "doc": ""
+        },
+        {
+          "name": "expires_at",
+          "type": "u64",
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "ReputationUpdated",
       "topic": "reputation_updated",
       "doc": "Emitted when an address's reputation record changes after a resolved\ndispute (issue #574). Completions emit no event: they are derived at\nread time from the settlement state itself (see reputation.rs). Carries\nthe subject's new\nraw (pre-decay) score and completion count so indexers can track the\nscore without re-reading storage.",
@@ -6347,6 +6600,94 @@
         {
           "name": "completed_streams",
           "type": "u32",
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "SwapExecuted",
+      "topic": "swap_executed",
+      "doc": "Emitted when the counterparty accepts a swap. `baseline_a` / `baseline_b`\nare each leg's cumulative accrual at `executed_at`; only accrual after\nthat boundary is ever netted, so nothing already earned is re-routed.",
+      "topicFields": [
+        {
+          "name": "swap_id",
+          "type": "u64",
+          "doc": ""
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "stream_a",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "stream_b",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "executed_at",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "baseline_a",
+          "type": "i128",
+          "doc": ""
+        },
+        {
+          "name": "baseline_b",
+          "type": "i128",
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "SwapUnwound",
+      "topic": "swap_unwound",
+      "doc": "Emitted when a swap is unwound (explicitly, or through cancelling either\nleg). `refund_a` / `refund_b` are the netted offsets returned to each\nleg's sender; `settled_a` / `settled_b` are the cumulative accruals the\nswap discharged. Both streams are back on their original routing.",
+      "topicFields": [
+        {
+          "name": "swap_id",
+          "type": "u64",
+          "doc": ""
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "stream_a",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "stream_b",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "unwound_at",
+          "type": "u64",
+          "doc": ""
+        },
+        {
+          "name": "settled_a",
+          "type": "i128",
+          "doc": ""
+        },
+        {
+          "name": "settled_b",
+          "type": "i128",
+          "doc": ""
+        },
+        {
+          "name": "refund_a",
+          "type": "i128",
+          "doc": ""
+        },
+        {
+          "name": "refund_b",
+          "type": "i128",
           "doc": ""
         }
       ]

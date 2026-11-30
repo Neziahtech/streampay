@@ -9,7 +9,7 @@ import {
  * Kept in step with `RETIRED_CODES` in `contracts/streaming-payments/src/surface.rs`;
  * `test/errors.test.ts` fails if the two ever disagree. */
 export const RETIRED_CONTRACT_ERROR_CODES: ReadonlySet<number> = new Set([
-  2, 3, 126, 127, 128, 129,
+  2, 3, 126, 127, 128, 129, 165,
 ]);
 
 export interface ContractErrorMapping {
