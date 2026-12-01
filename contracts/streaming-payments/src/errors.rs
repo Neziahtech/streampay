@@ -1140,6 +1140,81 @@ pub enum StreamError {
         doc = " A migration page is empty or exceeds the maximum record count."
     )]
     MigrationPageTooLarge = 155,
+
+    // Rate-swap codes (#568) continue the append-only registry: 139-141 are
+    // the atomic stream-NFT codes (#736), 142-155 the emergency-migration
+    // codes (#569), so swaps append at 156 and the catalog stays contiguous.
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " No rate swap is stored under the supplied id."
+    )]
+    SwapNotFound = 156,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The swap is not awaiting acceptance, so it cannot be accepted again."
+    )]
+    SwapNotPending = 157,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The swap is not active, so it cannot be settled or unwound."
+    )]
+    SwapNotActive = 158,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The swap proposal's acceptance window has elapsed; the counterparty"
+    )]
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " must propose it again if both parties still want the swap."
+    )]
+    SwapProposalExpired = 159,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " One of the streams is already linked to a swap (pending or active);"
+    )]
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " settle or unwind it before proposing another."
+    )]
+    SwapAlreadyLinked = 160,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Both legs of a swap proposal are the same stream."
+    )]
+    SwapSameStream = 161,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The two streams cannot be swapped: they do not share a token."
+    )]
+    SwapIncompatibleStreams = 162,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " A swap leg's stream window has already elapsed, so there is no future"
+    )]
+    #[cfg_attr(not(target_family = "wasm"), doc = " accrual left to exchange.")]
+    SwapWindowElapsed = 163,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The stream is on an active rate swap: its claim is settled through"
+    )]
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " `settle_swap`, not by a direct withdrawal from its own recipient."
+    )]
+    SwapStreamBusy = 164,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " **Defensive — cannot occur.** The swap pair's combined conservation"
+    )]
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " identity (`deposit == withdrawn + refundable + remaining`) failed to"
+    )]
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " re-derive from stored records; a construction bug, not a user error."
+    )]
+    SwapConservationViolated = 165,
 }
 
 impl StreamError {
@@ -1302,6 +1377,16 @@ impl StreamError {
         StreamError::MigrationRecordMismatch,
         StreamError::MigrationExportOrderViolation,
         StreamError::MigrationPageTooLarge,
+        StreamError::SwapNotFound,
+        StreamError::SwapNotPending,
+        StreamError::SwapNotActive,
+        StreamError::SwapProposalExpired,
+        StreamError::SwapAlreadyLinked,
+        StreamError::SwapSameStream,
+        StreamError::SwapIncompatibleStreams,
+        StreamError::SwapWindowElapsed,
+        StreamError::SwapStreamBusy,
+        StreamError::SwapConservationViolated,
     ];
 
     /// The stable numeric value carried across the contract boundary

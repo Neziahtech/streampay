@@ -6,6 +6,15 @@ be mentioned here — by event struct name and field name — before the PR can
 merge. Breaking changes are rejected outright; they need a governed
 v1 → v2 migration (see [README.md](README.md#versioning-v1--v2-coexistence)).
 
+## v1.0.12 — 2026-11-30 (two-party rate swaps, net settlement)
+
+Three additive events; no existing event changed shape (entry count 71 → 74).
+All three carry the positional topic `swap_id:u64`.
+
+- `SwapProposed`: added event (data `stream_a`, `stream_b`, `proposed_by`, `counterparty`, `expires_at`) — emitted by `propose_swap` when one stream sender offers to net the accrual of two same-token streams against the other's sender, recording the counterparty and the acceptance deadline (`expires_at`).
+- `SwapExecuted`: added event (data `stream_a`, `stream_b`, `executed_at`, `baseline_a`, `baseline_b`) — emitted by `accept_swap` when the counterparty accepts a pending proposal: the swap becomes `Active` and each leg's streamed amount at that moment is pinned as its baseline, the reference the net settlement measures against.
+- `SwapUnwound`: added event (data `stream_a`, `stream_b`, `unwound_at`, `settled_a`, `settled_b`, `refund_a`, `refund_b`) — emitted by `settle_swap` and by the implicit unwind when either leg is cancelled, after the netted credits leave escrow: `settled_a`/`settled_b` are the final accrued totals and `refund_a`/`refund_b` the credits booked back to each leg. No tokens move beyond the netted difference. See [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
+
 ## v1.0.11 — 2026-11-28 (governed emergency state migration, #569)
 
 Three additive events; no existing event changed shape (entry count 68 → 71).

@@ -775,6 +775,56 @@
       "code": 155,
       "name": "MigrationPageTooLarge",
       "retired": false
+    },
+    {
+      "code": 156,
+      "name": "SwapNotFound",
+      "retired": false
+    },
+    {
+      "code": 157,
+      "name": "SwapNotPending",
+      "retired": false
+    },
+    {
+      "code": 158,
+      "name": "SwapNotActive",
+      "retired": false
+    },
+    {
+      "code": 159,
+      "name": "SwapProposalExpired",
+      "retired": false
+    },
+    {
+      "code": 160,
+      "name": "SwapAlreadyLinked",
+      "retired": false
+    },
+    {
+      "code": 161,
+      "name": "SwapSameStream",
+      "retired": false
+    },
+    {
+      "code": 162,
+      "name": "SwapIncompatibleStreams",
+      "retired": false
+    },
+    {
+      "code": 163,
+      "name": "SwapWindowElapsed",
+      "retired": false
+    },
+    {
+      "code": 164,
+      "name": "SwapStreamBusy",
+      "retired": false
+    },
+    {
+      "code": 165,
+      "name": "SwapConservationViolated",
+      "retired": false
     }
   ],
   "events": [
@@ -2198,7 +2248,7 @@
       "xdr_sample_hex": "000000000000000100000000000000000000000000000000000000000000000000000000000000020000000100000000000000020000000f0000000977697468647261776e0000000000000500000000000000010000001100000001000000030000000f00000006616d6f756e7400000000000a000000000000000000000000000001f40000000f00000009726563697069656e74000000000000120000000100000000000000000000000000000000000000000000000000000000000000040000000f0000000f77697468647261776e5f746f74616c000000000a000000000000000000000000000001f4"
     }
   ],
-  "fingerprint": "5ef1d0cce44b7ef8bd4506eb75d41ef2b524ae2595bcf4b6d26e339366e5bb33",
+  "fingerprint": "cad7d9769178a0828861fcacf844b5daf696ce7b5b2941dee723e81780c15114",
   "storage_keys": [
     {
       "enum": "DataKey",
@@ -2255,6 +2305,13 @@
       "shape": "NextStreamId",
       "storage_type": "instance",
       "xdr_sample_hex": "0000001000000001000000010000000f0000000c4e65787453747265616d4964"
+    },
+    {
+      "enum": "DataKey",
+      "name": "NextSwapId",
+      "shape": "NextSwapId",
+      "storage_type": "instance",
+      "xdr_sample_hex": "0000001000000001000000010000000f0000000a4e6578745377617049640000"
     },
     {
       "enum": "DataKey",
@@ -2388,6 +2445,20 @@
       "shape": "StreamPause(u64)",
       "storage_type": "persistent",
       "xdr_sample_hex": "0000001000000001000000020000000f0000000b53747265616d506175736500000000050000000000000001"
+    },
+    {
+      "enum": "DataKey",
+      "name": "StreamSwap",
+      "shape": "StreamSwap(u64)",
+      "storage_type": "persistent",
+      "xdr_sample_hex": "0000001000000001000000020000000f0000000a53747265616d537761700000000000050000000000000001"
+    },
+    {
+      "enum": "DataKey",
+      "name": "Swap",
+      "shape": "Swap(u64)",
+      "storage_type": "persistent",
+      "xdr_sample_hex": "0000001000000001000000020000000f0000000453776170000000050000000000000001"
     },
     {
       "enum": "DataKey",
