@@ -37,7 +37,7 @@ def load_gate():
 
 
 GATE = load_gate()
-TODAY = "2026-11-20"
+TODAY = "2026-12-09"
 
 
 def vex_entry(ident, state="not_affected", *, expires="2027-06-30", package="left-pad",
