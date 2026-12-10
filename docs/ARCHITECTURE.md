@@ -23,7 +23,7 @@ reentrancy, TTL strategy, and the design decisions behind the v1 API. Read the
 │  lib.rs      entrypoints: create_stream(s) / withdraw / withdraw_max /│
 │  lib.rs      entrypoints: create_stream / create_streams /          │
 │              create_streams_batch / withdraw / withdraw_max /       │
-│              withdraw_all / cancel_stream / top_up / get_stream /   │
+│              cancel_stream / top_up / get_stream /                 │
 │              recipient_streams / sender_streams / schedule_stream / │
 │              execute_scheduled / cancel_scheduled / reclaim_expired │
 │              set_fee_bps / nominate_governor / accept_governor /    │
@@ -914,7 +914,7 @@ the never-extended counter drift from what this section documents.
 Recipients who have never held XLM cannot pay a Soroban transaction fee, so a
 first payroll or subscription claim dead-ends at "insufficient funds to claim
 funds". Soroban offers no protocol-level relayer and a contract cannot meter
-another account's fee, so [`sponsor.rs`](../contracts/streaming-payments/src/sponsor.rs)
+another account's fee, so [`sponsor.rs`](../contracts/stream-admin/src/sponsor.rs)
 implements sponsorship as **inner authorization by dual ed25519 signature**:
 the two parties who *would* have signed the transaction sign a canonical
 off-chain intent, and any operator may submit it.
