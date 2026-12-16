@@ -76,3 +76,30 @@ confirmation, 90-day forecast with CSV export, portfolio preflight status
 (blocked until real balance/trustline data is supplied by a signing flow),
 and template override diff with locked-field explanations. The panel never
 signs or submits transactions.
+
+## Review fixes (maintainer feedback, PR #917)
+
+- CI: the Frontend job failed at ESLint (`no-explicit-any` in
+  `template-clone.spec.ts`); fixed, full lint/typecheck/Vitest/build pass.
+- `page.tsx` is rebased on current upstream `main`; the only change is the
+  panel mount with `address`/`streams` props.
+- Forecast uses the connected wallet's real outgoing streams; balances are
+  read per token contract (`balance(sender)`) and a failed/absent read
+  leaves runway **unknown** — never assumed zero.
+- Portfolio preflight reads real facts server-side
+  (`policy_is_asset_allowed`, token `balance(sender)`,
+  `authorized(recipient)`), each failing closed to unverified. Roster
+  `assetId` must be the token contract (C…) address for these reads;
+  free-text asset names stay blocked. Preflight lookup is prototype-safe
+  (`__proto__` cannot inherit a fake result) and recipient addresses are
+  checksum-validated (StrKey).
+- Template section loads the real approved template via
+  `get_template(id, version)`; there is no example template. Submit check
+  re-reads it and verifies every locked field/bound in the draft against
+  that fresh read (`verifyDraftAgainstApprovedTemplate`). The contract has
+  no deprecated flag, so a missing template blocks as removed/deprecated.
+- Roster: CSV **and** JSON import/export in the UI; address changes show
+  old → new with warnings; editing the input resets the confirm tick and
+  any draft; confirming creates a draft only — the saved roster changes
+  only on explicit draft approval. A salary flooring to a zero rate is
+  blocked at import and at confirm; rounding remainder is warned.

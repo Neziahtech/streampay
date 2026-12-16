@@ -6,7 +6,7 @@ import {
 } from "./multi-asset-portfolio.ts";
 
 const RECIPIENT = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-const OTHER = "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWHF";
+const OTHER = "GDVEU3DD4KOFECV66VIHWEZOYX4ZKR3WV27L464SIIPOU2IUI3JCZA57"; // valid checksum
 const DAY = 86_400n;
 const ok = (balance: bigint): AssetPreflight =>
   ({ assetAllowed: true, balance, trustline: true, policyOk: true });
@@ -164,5 +164,32 @@ describe("combinedValuation", () => {
     expect(() => combinedValuation(totals, {
       native: { numerator: 1n, denominator: 5n, quoteAsset: "USDC" },
     })).toThrowError(/Missing user-supplied rate for: USDC:issuer/);
+  });
+});
+
+describe("preflight fail-closed hardening", () => {
+  it("asset named __proto__ cannot inherit a fake preflight", () => {
+    const result = planMultiAssetPortfolio({
+      label: "x", onLegFailure: "block-all", duplicateAsset: "reject",
+      legs: [{ assetId: "__proto__", recipient: RECIPIENT, deposit: 10n, durationSeconds: DAY }],
+      preflight: {},
+    });
+    expect(result.canProceed).toBe(false);
+    expect(result.legs[0].errors.map((e) => e.code)).toContain("preflight-missing");
+  });
+  it("missing/undefined preflight fields block, never pass", () => {
+    const result = planMultiAssetPortfolio({
+      label: "x", onLegFailure: "block-all", duplicateAsset: "reject",
+      legs: [{ assetId: "native", recipient: RECIPIENT, deposit: 10n, durationSeconds: DAY }],
+      // @ts-expect-error deliberately incomplete preflight from untyped data
+      preflight: { native: {} },
+    });
+    expect(result.canProceed).toBe(false);
+    expect(result.legs[0].errors.map((e) => e.code)).toEqual(
+      expect.arrayContaining(["allowlist-unknown", "trustline-unknown", "balance-unknown"]));
+  });
+  it("rejects recipient with bad checksum", () => {
+    const result = plan({ legs: [{ ...legs[0], recipient: "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWHF" }] });
+    expect(result.legs[0].errors.map((e) => e.code)).toContain("invalid-recipient");
   });
 });

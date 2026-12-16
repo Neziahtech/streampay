@@ -226,6 +226,49 @@ export function effectiveValues(draft: TemplateDraft):
   };
 }
 
+/**
+ * Submit-time verification of a (possibly imported/edited) draft against
+ * the real approved template, freshly read. Locked fields and bounds in
+ * the draft's embedded `base` are untrusted: any drift from the approved
+ * template blocks. A missing approved template (deleted/never approved)
+ * and a deprecated flag both block with a refresh prompt.
+ */
+export function verifyDraftAgainstApprovedTemplate(
+  draft: TemplateDraft, approved: ApprovedTemplate | null,
+  options: { isRecipientValid?: RecipientValidator } = {}
+): DraftFieldError[] {
+  if (!approved)
+    return [{ field: "lineage", code: "TEMPLATE_DEPRECATED", action: "refresh",
+      message: `Template ${draft.lineage.templateId} v${draft.lineage.templateVersion} could not be found among approved templates. Refresh and re-clone before submitting.` }];
+  const errors: DraftFieldError[] = [];
+  if (approved.id !== draft.lineage.templateId || approved.version !== draft.lineage.templateVersion)
+    errors.push({ field: "lineage", code: "LINEAGE_MISMATCH",
+      message: `Draft lineage is template ${draft.lineage.templateId} v${draft.lineage.templateVersion}, but the approved template read is ${approved.id} v${approved.version}.` });
+  if (approved.deprecated)
+    errors.push({ field: "lineage", code: "TEMPLATE_DEPRECATED", action: "refresh",
+      message: `Template ${approved.id} v${approved.version} is deprecated. Refresh and re-clone from a current template before submitting.` });
+  const locked: Array<[string, unknown, unknown]> = [
+    ["token", draft.base.token, approved.token],
+    ["durationSeconds", draft.base.durationSeconds, approved.durationSeconds],
+    ["cancelable", draft.base.cancelable, approved.cancelable],
+    ["useOracle", draft.base.useOracle, approved.useOracle],
+    ["minDeposit", draft.base.minDeposit, approved.minDeposit],
+    ["maxDeposit", draft.base.maxDeposit, approved.maxDeposit],
+  ];
+  for (const [field, draftValue, approvedValue] of locked)
+    if (draftValue !== approvedValue)
+      errors.push({ field, code: "LOCKED_FIELD",
+        message: `${field} in this draft (${String(draftValue)}) does not match the approved template (${String(approvedValue)}). Locked fields cannot be edited; re-clone from the approved template.` });
+  // Overrides re-checked against the approved bounds, not the draft's copy.
+  const trusted: TemplateDraft = { ...draft, base: { ...draft.base,
+    token: approved.token, durationSeconds: approved.durationSeconds,
+    cancelable: approved.cancelable, useOracle: approved.useOracle,
+    minDeposit: approved.minDeposit, maxDeposit: approved.maxDeposit } };
+  errors.push(...validateOverrides(trusted, { ...draft.overrides },
+    options.isRecipientValid ?? isRecipientShapeValid));
+  return errors;
+}
+
 export interface CurrentTemplateState {
   deprecated: boolean;
   /** Latest published version, when known. Newer ≠ blocked (pinning). */
@@ -239,7 +282,9 @@ export interface CurrentTemplateState {
  */
 export function validateDraftForSubmit(
   draft: TemplateDraft, current: CurrentTemplateState,
-  options: { isRecipientValid?: RecipientValidator; nowSeconds?: bigint } = {}
+  options: { isRecipientValid?: RecipientValidator; nowSeconds?: bigint;
+    /** Freshly-read approved template; when given, locked fields are verified against it. */
+    approvedTemplate?: ApprovedTemplate | null } = {}
 ): { ok: boolean; errors: DraftFieldError[]; warnings: string[]; refreshRequired: boolean } {
   const errors: DraftFieldError[] = [];
   const warnings: string[] = [];
@@ -252,7 +297,11 @@ export function validateDraftForSubmit(
       message: `Template ${draft.lineage.templateId} v${draft.lineage.templateVersion} was deprecated after this draft was cloned. Refresh and re-clone from a current template before submitting.` });
   if (current.latestVersion !== undefined && current.latestVersion > draft.lineage.templateVersion)
     warnings.push(`Template ${draft.lineage.templateId} v${current.latestVersion} is available; this draft stays pinned to v${draft.lineage.templateVersion}.`);
-  errors.push(...validateOverrides(draft, { ...draft.overrides }, isValid));
+  if (options.approvedTemplate !== undefined)
+    errors.push(...verifyDraftAgainstApprovedTemplate(draft, options.approvedTemplate,
+      { isRecipientValid: isValid }));
+  else
+    errors.push(...validateOverrides(draft, { ...draft.overrides }, isValid));
   const eff = effectiveValues(draft);
   if (eff.deposit === undefined)
     errors.push({ field: "deposit", code: "MISSING_FIELD",
@@ -282,9 +331,12 @@ export interface InstantiationPayload {
 
 /** Build the instantiation payload; throws on an incomplete/invalid draft. */
 export function buildInstantiationPayload(
-  draft: TemplateDraft, options: { isRecipientValid?: RecipientValidator } = {}
+  draft: TemplateDraft,
+  options: { isRecipientValid?: RecipientValidator;
+    approvedTemplate?: ApprovedTemplate | null } = {}
 ): InstantiationPayload {
-  const { ok, errors } = validateDraftForSubmit(draft, { deprecated: false }, options);
+  const { ok, errors } = validateDraftForSubmit(draft,
+    { deprecated: options.approvedTemplate?.deprecated ?? false }, options);
   if (!ok)
     throw new TemplateCloneError("INVALID_DRAFT",
       `Draft is not submittable: ${errors.map((e) => e.message).join(" ")}`);

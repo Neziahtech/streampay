@@ -118,6 +118,10 @@ function validateRow(raw: RawRow, line: number, errors: RosterRowError[]): Roste
   if (status !== "active" && status !== "ended")
     err("status", `status must be "active" or "ended", got "${status}".`);
   if (status === "ended" && !endDate) err("endDate", "An ended employee needs an endDate.");
+  if (salaryPerPeriod > 0n && Number.isSafeInteger(periodSeconds) && periodSeconds > 0 &&
+      salaryPerPeriod / BigInt(periodSeconds) === 0n)
+    err("salaryPerPeriod",
+      `Salary ${salaryPerPeriod} over ${periodSeconds}s floors to a zero per-second rate — the employee would receive nothing. Increase the salary (at least ${periodSeconds} smallest units) or shorten the period.`);
   if (errors.length > before) return null;
   const employee: RosterEmployee = { id, displayName: str(raw.displayName) || undefined,
     payoutAddress, assetId, salaryPerPeriod, periodSeconds,
@@ -149,6 +153,12 @@ function finishParse(rows: { raw: RawRow; line: number }[], errors: RosterRowErr
   const warnings: RosterWarning[] = [...byAddress].filter(([, ids]) => ids.length > 1)
     .map(([address, ids]) => ({ field: "payoutAddress", employeeIds: ids,
       message: `Employees ${ids.join(", ")} share payout address ${address}; kept separate, not merged.` }));
+  for (const e of employees) {
+    const { ratePerSecond, remainder } = salaryToRate(e.salaryPerPeriod, e.periodSeconds);
+    if (remainder > 0n)
+      warnings.push({ field: "salaryPerPeriod", employeeIds: [e.id],
+        message: `${e.id}: rate floors to ${ratePerSecond}/s; ${remainder} smallest units per period stay with the employer and are not streamed.` });
+  }
   errors.sort((a, b) => a.line - b.line);
   return { employees, errors, warnings, ok: errors.length === 0 };
 }
@@ -351,6 +361,9 @@ export function confirmDiffToDraftRun(diff: RosterDiff,
     throw new Error("Diff must be explicitly confirmed before a draft run is created.");
   if (diff.requiresSensitiveConfirmation && !opts.sensitiveConfirmed)
     throw new Error("A payout address changed; sensitive changes need explicit confirmation.");
+  for (const e of [...diff.added, ...diff.changed.map((c) => c.employee)])
+    if (e.status === "active" && salaryToRate(e.salaryPerPeriod, e.periodSeconds).ratePerSecond === 0n)
+      throw new Error(`${e.id}: salary ${e.salaryPerPeriod} over ${e.periodSeconds}s floors to a zero rate — the employee would receive nothing. Fix the salary before confirming.`);
   const actions: DraftPayrollAction[] = [];
   for (const e of diff.added) {
     if (e.status === "ended") continue;

@@ -64,7 +64,9 @@ export interface ShortfallAlert {
 }
 export interface AssetForecast {
   assetId: string; buckets: ForecastBucket[];
-  totalObligation: bigint; totalRefills: bigint; balance: bigint;
+  totalObligation: bigint; totalRefills: bigint;
+  /** Null = balance not supplied/read; runway/shortfall are then unknown (null), never assumed 0. */
+  balance: bigint | null;
   runwayAt: number | null; // end of first bucket exceeding balance+refills
   shortfallAt: number | null; alert: ShortfallAlert;
 }
@@ -218,7 +220,10 @@ export function forecastPayroll(input: ForecastInput): PayrollForecast {
     // refills still count against a rule's capTotal.
     const refillCumAt = (t: number) => rules.reduce(
       (sum, r) => sum + refillsCreditedBy(r, t) - refillsCreditedBy(r, input.asOf), 0n);
-    const balance = input.balances?.[assetId] ?? 0n;
+    const balance = input.balances && Object.hasOwn(input.balances, assetId)
+      ? input.balances[assetId] : null;
+    if (balance === null)
+      notes.push(`No balance supplied for ${assetId}; obligation is projected but funding runway/shortfall is unknown, not zero.`);
     const buckets: ForecastBucket[] = [];
     let cumulative = 0n;
     let shortfallAt: number | null = null;
@@ -230,8 +235,8 @@ export function forecastPayroll(input: ForecastInput): PayrollForecast {
                     - computeAccruedAt(s.deposit, s.startTime, s.endTime, BigInt(start));
       cumulative += obligation;
       const cumulativeRefill = refillCumAt(end);
-      const available = balance + cumulativeRefill - cumulative;
-      if (shortfallAt === null && available < 0n) shortfallAt = end;
+      const available = (balance ?? 0n) + cumulativeRefill - cumulative;
+      if (balance !== null && shortfallAt === null && available < 0n) shortfallAt = end;
       buckets.push({ start, end, obligation, cumulative,
         refill: cumulativeRefill - refillCumAt(start), cumulativeRefill,
         available, shortfall: available < 0n ? -available : 0n });
@@ -347,6 +352,7 @@ export function exportForecastCsv(forecast: PayrollForecast): string {
     for (const b of asset.buckets)
       lines.push([csvCell(asset.assetId), b.start, b.end, iso(b.start), iso(b.end),
         b.obligation, b.cumulative, b.refill, b.cumulativeRefill,
-        asset.balance, b.available, b.shortfall].join(","));
+        asset.balance ?? "unknown", asset.balance === null ? "unknown" : b.available,
+        asset.balance === null ? "unknown" : b.shortfall].join(","));
   return lines.join("\n") + "\n";
 }

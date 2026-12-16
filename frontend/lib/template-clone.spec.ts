@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildInstantiationPayload, cloneTemplate, diffTemplateDraft, exportDraftJson,
-  importDraftJson, isIdenticalClone, lockedFields, TemplateCloneError,
+  importDraftJson, isIdenticalClone, lockedFields, TemplateCloneError, verifyDraftAgainstApprovedTemplate,
   TemplateDraftImportError, validateDraftForSubmit, withOverrides,
   type ApprovedTemplate,
 } from "./template-clone.ts";
@@ -140,9 +140,10 @@ describe("export / import", () => {
   });
 
   it("rejects tampered drafts: bounds, locked override, depth, non-integer", () => {
-    const exported = JSON.parse(exportDraftJson(clone())) as Record<string, any>;
-    const tamper = (mutate: (d: Record<string, any>) => void) => {
-      const copy = JSON.parse(JSON.stringify(exported)) as Record<string, any>;
+    type ExportedDraft = { overrides: Record<string, unknown>; base: Record<string, unknown>; depth: number };
+    const exported = JSON.parse(exportDraftJson(clone())) as ExportedDraft;
+    const tamper = (mutate: (d: ExportedDraft) => void) => {
+      const copy = JSON.parse(JSON.stringify(exported)) as ExportedDraft;
       mutate(copy); return JSON.stringify(copy);
     };
     const invalidField = expect.objectContaining({ code: "INVALID_FIELD" });
@@ -151,5 +152,21 @@ describe("export / import", () => {
     expect(() => importDraftJson(tamper((d) => (d.depth = 2))))
       .toThrowError(expect.objectContaining({ code: "INVALID_FIELD", field: "depth" }));
     expect(() => importDraftJson(tamper((d) => (d.base.minDeposit = "9.5")))).toThrowError(invalidField);
+  });
+});
+
+describe("verifyDraftAgainstApprovedTemplate", () => {
+  it("blocks an edited draft that changed locked token/duration", () => {
+    const tampered = clone();
+    tampered.base.token = "CEVIL";
+    tampered.base.durationSeconds = 999n;
+    const errors = verifyDraftAgainstApprovedTemplate(tampered, template);
+    expect(errors.map((e) => e.field)).toEqual(expect.arrayContaining(["token", "durationSeconds"]));
+    expect(validateDraftForSubmit(tampered, { deprecated: false }, { approvedTemplate: template }).ok).toBe(false);
+  });
+  it("blocks when the approved template is missing or deprecated at submit", () => {
+    expect(verifyDraftAgainstApprovedTemplate(clone(), null)[0].code).toBe("TEMPLATE_DEPRECATED");
+    expect(verifyDraftAgainstApprovedTemplate(clone(), { ...template, deprecated: true })[0].code)
+      .toBe("TEMPLATE_DEPRECATED");
   });
 });

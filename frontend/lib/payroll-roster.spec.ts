@@ -202,3 +202,12 @@ describe("local-only storage, export/delete, filter", () => {
     expect(filterRoster(roster)).toHaveLength(3);
   });
 });
+
+describe("zero-rate salary block", () => {
+  it("rejects a salary that floors to rate 0 at import", () => {
+    const csv = [HEADER, `emp-9,,${addr("A")},XLM,100,${MONTH},,2026-01-01,,active`].join("\n");
+    const parsed = parseRosterCsv(csv);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors[0].message).toMatch(/zero per-second rate/);
+  });
+});

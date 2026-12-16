@@ -194,3 +194,13 @@ describe("applyScenario", () => {
     expect(result.scenario.notes.join(" ")).toContain("stream ghost not found");
   });
 });
+
+describe("unknown balance", () => {
+  it("projects obligation but claims no runway without a balance", () => {
+    const f = forecastPayroll({ asOf: T0, horizonDays: 7, granularity: "daily", streams: [stream()] });
+    expect(f.byAsset[0].balance).toBeNull();
+    expect(f.byAsset[0].runwayAt).toBeNull();
+    expect(f.byAsset[0].totalObligation).toBe(700n);
+    expect(exportForecastCsv(f)).toContain("unknown");
+  });
+});

@@ -1,4 +1,5 @@
 import { MAX_DURATION_SECONDS } from "./protocol-limits.ts";
+import { StrKey } from "@stellar/stellar-sdk";
 
 /**
  * Multi-asset portfolio streams (#796): coordinated streams in different
@@ -62,6 +63,8 @@ function validateLeg(leg: PlannedLeg, pre: AssetPreflight | undefined): void {
   const name = nameOf(leg);
   if (!leg.assetId) fail(leg, "invalid-asset", "Choose an asset for this leg.");
   if (!leg.recipient) fail(leg, "invalid-recipient", `Enter a recipient for the ${name} leg.`);
+  else if (!StrKey.isValidEd25519PublicKey(leg.recipient) && !StrKey.isValidContract(leg.recipient))
+    fail(leg, "invalid-recipient", `Recipient for the ${name} leg is not a valid Stellar G…/C… address (checksum checked).`);
   if (leg.deposit <= 0n) fail(leg, "invalid-deposit", `Deposit for ${name} must be greater than zero.`);
   if (leg.durationSeconds <= 0n || leg.durationSeconds > BigInt(MAX_DURATION_SECONDS))
     fail(leg, "invalid-duration", `Duration for ${name} must be between 1 second and 100 years.`);
@@ -72,21 +75,21 @@ function validateLeg(leg: PlannedLeg, pre: AssetPreflight | undefined): void {
     fail(leg, "preflight-missing", `No preflight result for ${name}; re-run checks before creating.`);
     return;
   }
-  if (pre.assetAllowed === false)
-    fail(leg, "asset-not-allowlisted", `${name} is not on the allowlist (it may have been delisted); remove this leg or pick another asset.`);
-  else if (pre.assetAllowed === null)
+  if (pre.assetAllowed !== true && pre.assetAllowed !== false)
     fail(leg, "allowlist-unknown", `Could not verify ${name} against the allowlist; retry preflight.`);
-  if (pre.trustline === false)
-    fail(leg, "missing-trustline", `No trustline for ${name}; add one before creating this leg.`);
-  else if (pre.trustline === null)
+  else if (pre.assetAllowed === false)
+    fail(leg, "asset-not-allowlisted", `${name} is not on the allowlist (it may have been delisted); remove this leg or pick another asset.`);
+  if (pre.trustline !== true && pre.trustline !== false)
     fail(leg, "trustline-unknown", `Could not verify the ${name} trustline; retry preflight.`);
-  if (pre.balance === null)
+  else if (pre.trustline === false)
+    fail(leg, "missing-trustline", `No trustline for ${name}; add one before creating this leg.`);
+  if (typeof pre.balance !== "bigint")
     fail(leg, "balance-unknown", `Could not read the ${name} balance; retry preflight.`);
   else if (pre.balance < leg.deposit)
     fail(leg, "insufficient-balance", `Insufficient ${name} balance: need ${leg.deposit}, have ${pre.balance} (short ${leg.deposit - pre.balance}) smallest units.`);
   if (pre.policyOk === false || pre.policyError)
     fail(leg, "policy-rejected", pre.policyError ?? `${name} leg rejected by policy checks.`);
-  else if (pre.policyOk === null)
+  else if (pre.policyOk !== undefined && pre.policyOk !== true)
     fail(leg, "policy-rejected", `Could not verify policy for ${name}; retry preflight.`);
 }
 
@@ -140,7 +143,7 @@ export function planMultiAssetPortfolio(input: PlanMultiAssetPortfolioInput): Po
   }
 
   for (const leg of legs) {
-    validateLeg(leg, input.preflight[leg.assetId]);
+    validateLeg(leg, Object.hasOwn(input.preflight, leg.assetId) ? input.preflight[leg.assetId] : undefined);
     leg.status = leg.errors.length > 0 ? "failed" : "ready";
   }
   const failed = legs.filter((leg) => leg.status === "failed");
@@ -148,9 +151,10 @@ export function planMultiAssetPortfolio(input: PlanMultiAssetPortfolioInput): Po
   const blocked = failed.length > 0 && input.onLegFailure === "block-all";
   const excludedLegs = blocked ? [] : failed;
   for (const leg of excludedLegs) leg.status = "excluded";
-  const totalsByAsset: Record<string, bigint> = {};
+  const totalsMap = new Map<string, bigint>();
   for (const leg of ready)
-    totalsByAsset[leg.assetId] = (totalsByAsset[leg.assetId] ?? 0n) + leg.deposit;
+    totalsMap.set(leg.assetId, (totalsMap.get(leg.assetId) ?? 0n) + leg.deposit);
+  const totalsByAsset: Record<string, bigint> = Object.fromEntries(totalsMap);
   return { label, legs, executableLegs: blocked ? [] : ready, excludedLegs, totalsByAsset,
     canProceed: !blocked && ready.length > 0,
     onLegFailure: input.onLegFailure, duplicateAsset: input.duplicateAsset };
@@ -274,7 +278,7 @@ export function reconstructPortfolio(
 ): ReconstructedPortfolio {
   const byId = new Map(onchainStreams.map((stream) => [stream.id, stream]));
   const claimed = new Set<string>();
-  const totalsByAsset: Record<string, bigint> = {};
+  const totalsMap = new Map<string, bigint>();
   const legs = metadata.legs.map((metadataLeg): ReconstructedLeg => {
     if (!metadataLeg.streamId)
       return { metadataLeg, state: "not-created", issues: ["No onchain stream was created for this leg."] };
@@ -291,12 +295,13 @@ export function reconstructPortfolio(
       issues.push(`Recipient mismatch: metadata ${metadataLeg.recipient}, onchain ${stream.recipient}.`);
     if (stream.deposit !== BigInt(metadataLeg.deposit))
       issues.push(`Deposit mismatch: metadata ${metadataLeg.deposit}, onchain ${stream.deposit}.`);
-    totalsByAsset[stream.assetId] = (totalsByAsset[stream.assetId] ?? 0n) + stream.deposit;
+    totalsMap.set(stream.assetId, (totalsMap.get(stream.assetId) ?? 0n) + stream.deposit);
     return { metadataLeg, stream, state: issues.length > 0 ? "mismatch" : "matched", issues };
   });
   return { id: metadata.id, label: metadata.label, createdAt: metadata.createdAt, version: 1, legs,
     matchedCount: legs.filter((leg) => leg.state === "matched").length,
-    missingCount: legs.filter((leg) => leg.state === "missing-onchain").length, totalsByAsset };
+    missingCount: legs.filter((leg) => leg.state === "missing-onchain").length,
+    totalsByAsset: Object.fromEntries(totalsMap) };
 }
 
 // --- Optional combined valuation (user-supplied rates only) ----------------
@@ -323,20 +328,21 @@ export function combinedValuation(
 ): CombinedValuation | null {
   if (!userRates || Object.keys(userRates).length === 0) return null;
   const assetIds = Object.keys(totalsByAsset);
-  const missing = assetIds.filter((assetId) => !userRates[assetId]);
+  const missing = assetIds.filter((assetId) => !Object.hasOwn(userRates, assetId) || !userRates[assetId]);
   if (missing.length > 0) throw new Error(`Missing user-supplied rate for: ${missing.join(", ")}.`);
   const quoteAssets = new Set(assetIds.map((assetId) => userRates[assetId].quoteAsset));
   if (quoteAssets.size > 1) throw new Error("User-supplied rates must all quote the same asset.");
   const quoteAsset = [...quoteAssets][0] ?? Object.values(userRates)[0].quoteAsset;
-  const perAsset: Record<string, bigint> = {};
+  const perAssetMap = new Map<string, bigint>();
   let amount = 0n;
   for (const assetId of assetIds) {
     const rate = userRates[assetId];
     if (rate.numerator <= 0n || rate.denominator <= 0n)
       throw new Error(`User-supplied rate for ${assetId} must be positive.`);
-    perAsset[assetId] = (totalsByAsset[assetId] * rate.numerator) / rate.denominator;
-    amount += perAsset[assetId];
+    const value = (totalsByAsset[assetId] * rate.numerator) / rate.denominator;
+    perAssetMap.set(assetId, value);
+    amount += value;
   }
-  return { amount, quoteAsset, source: "user-supplied", perAsset,
+  return { amount, quoteAsset, source: "user-supplied", perAsset: Object.fromEntries(perAssetMap),
     label: `User-supplied valuation in ${quoteAsset} (not a market price)` };
 }

@@ -322,7 +322,7 @@ export default function Home() {
         }}
       />
 
-      <PayrollPlanningPanel />
+      <PayrollPlanningPanel address={address} streams={streams} />
 
       <section className="card">
         <h2>{t("home.fetchById")}</h2>
