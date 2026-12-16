@@ -106,6 +106,9 @@ export function registerAnalyticsRoutes(app: express.Express, store: AnalyticsSt
     return true;
   };
   const authorize = (req: express.Request, res: express.Response): boolean => {
+    // An API key carrying analytics:read (#811) has already been checked by
+    // the middleware; the bearer token below is the legacy migration path.
+    if (req.apiKeyPrincipal?.scopes.includes("analytics:read")) return true;
     if (!api.apiToken) return true;
     const header = req.headers.authorization;
     const supplied = header?.startsWith("Bearer ") ? header.slice(7) : "";
