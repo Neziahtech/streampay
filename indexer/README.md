@@ -68,6 +68,7 @@ The service indexes stream lifecycle, withdrawal, rate-change, ownership, refund
 | `SHUTDOWN_DRAIN_MS` | `10000` | On SIGTERM/SIGINT, how long in-flight ingest and outbox dispatch may finish before the process exits (exit code `0` if drained, `1` if the window expired). Keep it below your orchestrator's kill grace period |
 | `WASM_PLUGIN_TIMEOUT_MS` | `500` | Per-invocation wall-clock budget for a WASM plugin transform, in milliseconds (max 5000). A plugin that exceeds it is killed and the subscription falls back to the raw stream |
 | `WASM_REDACTION_ENABLED` | unset (off) | Set to `1` to truncate full Stellar addresses in delivered event data to the 8-character prefix. Redaction runs after plugin transforms, never before |
+| `AUDIT_SIGNER_SECRET` | unset | Stellar secret key signing audit export manifests (`GET /api/audit/export`); falls back to `CHECKPOINT_SIGNER_SECRET`, and the route answers `503` with neither set. See [docs/AUDIT_EXPORT.md](../docs/AUDIT_EXPORT.md) |
 
 This table is the short version. [docs/INDEXER_OPERATIONS.md §1](../docs/INDEXER_OPERATIONS.md#1-configuration) explains each variable's behaviour, its validation, the ingest/RPC knobs read by the config code (`INGEST_*`, `RPC_MAX_RPS`, `RPC_URL_FALLBACK_n`), and deployment profiles.
 
@@ -236,6 +237,16 @@ Returns the latest indexed projection, or `404` if not found:
   "updatedAt": "2026-01-01T00:00:00Z"
 }
 ```
+
+### Audit Log Export
+`GET /api/audit/export?fromLedger&toLedger&limit&cursor&format=json|csv|manifest`
+
+Signed, hash-chained export of governance (policy/template/oracle) and
+stream lifecycle events for offline auditor verification. Pages resume via
+the manifest's `nextCursor`; coverage gaps are explicit warnings inside the
+signed manifest. Verify a bundle with `npm run audit:verify -- bundle.json
+--pubkey G...`. Full design, trust model and key management:
+[docs/AUDIT_EXPORT.md](../docs/AUDIT_EXPORT.md).
 
 ### Streams by Address
 `GET /address/:addr/streams`

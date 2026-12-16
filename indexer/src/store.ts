@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { EventEmitter } from "node:events";
 import type { DecodedEvent, Stream } from "./types.js";
+import type { AuditCoverage, AuditCursor, AuditSourceEvent } from "./audit/audit-export.js";
 import { EVENT_KEYS } from "./generated/events.js";
 import { WebhookStore } from "./webhooks/store.js";
 import type { SecretCipher } from "./webhooks/secrets.js";
@@ -76,6 +77,12 @@ export class StreamStore extends EventEmitter {
     } catch {}
     try {
       this.db.exec("ALTER TABLE events ADD COLUMN span_id TEXT;");
+    } catch {}
+    // Audit export (#803): the emitting contract, so a record can be tied to
+    // the core vs admin contract offline. Rows journalled before this column
+    // keep NULL and the export manifest says so, rather than guessing.
+    try {
+      this.db.exec("ALTER TABLE events ADD COLUMN contract_id TEXT;");
     } catch {}
     // Refund routing (#204): the address the unstreamed remainder is paid to,
     // when it is not the stream's sender. A database created before this column
@@ -275,7 +282,7 @@ export class StreamStore extends EventEmitter {
       });
 
       const inserted = this.db.prepare(`INSERT OR IGNORE INTO events
-        (id, stream_id, name, ledger, ledger_closed_at, tx_hash, trace_id, span_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        (id, stream_id, name, ledger, ledger_closed_at, tx_hash, trace_id, span_id, contract_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           event.id,
           event.streamId,
@@ -285,6 +292,7 @@ export class StreamStore extends EventEmitter {
           event.txHash ?? null,
           event.traceId ?? null,
           event.spanId ?? null,
+          event.contractId ?? null,
           JSON.stringify(event.data, (_key, value: unknown) => typeof value === "bigint" ? value.toString() : value)
         );
 
@@ -486,6 +494,95 @@ export class StreamStore extends EventEmitter {
   journalFloorLedger(): number | undefined {
     const row = this.db.prepare("SELECT MIN(ledger) AS min_ledger FROM events").get() as { min_ledger: number | null };
     return row.min_ledger === null ? undefined : Number(row.min_ledger);
+  }
+
+  /**
+   * One page of the journal for the audit export (#803), in the export's
+   * deterministic order (ledger, event id). `cursor` resumes strictly after
+   * the last record of the previous page, so a very large range exports in
+   * bounded pages without re-reading or skipping rows. Fetches one row past
+   * the page so `hasMore` is exact, never guessed from the page size.
+   */
+  auditEventsPage(
+    fromLedger: number,
+    toLedger: number,
+    limit: number,
+    cursor?: AuditCursor,
+  ): { events: AuditSourceEvent[]; hasMore: boolean } {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, ledger, ledger_closed_at, tx_hash, contract_id, stream_id, payload FROM events
+         WHERE ledger >= ? AND ledger <= ?
+           AND (? IS NULL OR ledger > ? OR (ledger = ? AND id > ?))
+         ORDER BY ledger ASC, id ASC LIMIT ?`,
+      )
+      .all(
+        fromLedger,
+        toLedger,
+        cursor ? cursor.afterLedger : null,
+        cursor?.afterLedger ?? 0,
+        cursor?.afterLedger ?? 0,
+        cursor?.afterId ?? "",
+        limit + 1,
+      ) as Array<{
+      id: string;
+      name: string;
+      ledger: number;
+      ledger_closed_at: string;
+      tx_hash: string | null;
+      contract_id: string | null;
+      stream_id: string | null;
+      payload: string;
+    }>;
+    const hasMore = rows.length > limit;
+    return {
+      hasMore,
+      events: rows.slice(0, limit).map((row) => {
+        let data: Record<string, unknown> = {};
+        try {
+          const parsed = JSON.parse(row.payload);
+          if (parsed !== null && typeof parsed === "object") data = parsed as Record<string, unknown>;
+        } catch {}
+        return {
+          id: row.id,
+          name: row.name,
+          ledger: Number(row.ledger),
+          ledgerClosedAt: row.ledger_closed_at,
+          txHash: row.tx_hash,
+          contractId: row.contract_id,
+          streamId: row.stream_id,
+          data,
+        };
+      }),
+    };
+  }
+
+  /** Journal rows in a ledger range — the count an export must reconcile to. */
+  auditEventCount(fromLedger: number, toLedger: number): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE ledger >= ? AND ledger <= ?")
+      .get(fromLedger, toLedger) as { n: number };
+    return Number(row.n);
+  }
+
+  /**
+   * What the indexer can certify about its own coverage, for the audit
+   * manifest (#803): the journal floor, the certified complete-history start
+   * the analytics layer records, and the ingester's indexed-through ledger.
+   * Warnings are derived from these in the exporter, not here.
+   */
+  auditCoverage(): Omit<AuditCoverage, "warnings"> {
+    const stateInt = (key: string): number | null => {
+      const raw = this.getState(key);
+      if (raw === undefined) return null;
+      const value = Number(raw);
+      return Number.isInteger(value) && value >= 0 ? value : null;
+    };
+    return {
+      journalFloorLedger: this.journalFloorLedger() ?? null,
+      completeHistoryStartLedger: stateInt("complete_event_history_start_ledger"),
+      indexedThroughLedger: stateInt("lastLedger"),
+    };
   }
 
   getEventsAfter(

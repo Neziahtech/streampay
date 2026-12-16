@@ -532,6 +532,11 @@ describe("indexer read-API routes conform to openapi.json", () => {
       proofConfig,
       undefined,
       { dispatcher: wasmDispatcher },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { signer: Keypair.random(), networkPassphrase: Networks.TESTNET, contractIds: [contractId] },
     );
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -735,6 +740,19 @@ describe("indexer read-API routes conform to openapi.json", () => {
     exercised.add("getMetrics");
     assert.match(String(response.headers["content-type"]), /text\/plain/);
     assert.ok(response.text.length > 0);
+  });
+
+  it("GET /api/audit/export", async () => {
+    const response = await request(baseUrl, "/api/audit/export?fromLedger=100&toLedger=120");
+    assert.equal(response.status, 200);
+    assertResponse("getAuditExport", response.status, response.json);
+    assert.equal(response.json.records.length, 4);
+    assert.equal(response.json.manifest.counts.totalInRange, 4);
+    assert.equal(response.json.manifest.complete, true);
+
+    const invalid = await request(baseUrl, "/api/audit/export?fromLedger=120&toLedger=100");
+    assert.equal(invalid.status, 400);
+    assertResponse("getAuditExport", invalid.status, invalid.json);
   });
 
   it("exercises every documented operation", () => {
