@@ -31,6 +31,7 @@ import StreamForm from "@/components/StreamForm";
 import BatchStreamForm from "@/components/BatchStreamForm";
 import PayrollPlanningPanel from "@/components/PayrollPlanningPanel";
 import StreamList from "@/components/StreamList";
+import BulkStatusActionPanel from "@/components/BulkStatusActionPanel";
 import TaxLotExport from "@/components/TaxLotExport";
 import WalletButton from "@/components/WalletButton";
 import LandingPage from "@/components/landing/LandingPage";
@@ -44,6 +45,7 @@ export default function Home() {
   const [lookupId, setLookupId] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
   const [claimAllLoading, setClaimAllLoading] = useState(false);
+  const [bulkSelection, setBulkSelection] = useState<string[]>([]);
 
   useStreamStatusAnnouncements(streams);
 
@@ -557,7 +559,20 @@ export default function Home() {
             }
           }}
           onRefresh={(id) => refresh(id)}
+          onBulkStatusAction={(ids) => setBulkSelection(ids)}
         />
+        {bulkSelection.length > 0 && (
+          <BulkStatusActionPanel
+            streams={streams}
+            selectedIds={bulkSelection}
+            operator={address}
+            signer={signTransaction}
+            onApplied={async (ids) => {
+              await Promise.all(ids.map((id) => refresh(id).catch(() => null)));
+            }}
+            onClose={() => setBulkSelection([])}
+          />
+        )}
       </section>
     </main>
   );
