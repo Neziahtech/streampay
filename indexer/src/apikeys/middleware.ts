@@ -4,6 +4,8 @@ import { sanitizeError } from "../privacy.js";
 import type { TenantDirectory } from "../webhooks/tenants.js";
 import {
   ApiKeyError,
+  MAX_HOURLY_QUOTA,
+  MAX_RATE_LIMIT_PER_MINUTE,
   UsageMeter,
   isApiKeyScope,
   type ApiKeyPrincipal,
@@ -65,10 +67,27 @@ export const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: string }> = [
   { method: "GET", path: "/graphql/schema" },
 ];
 
+/**
+ * Canonical form for scope checks and metering labels. Express routing is
+ * case-insensitive and tolerates a trailing slash, so `/STREAMS`,
+ * `/Api/Keys/` and `/streams` all reach the same handler; the scope map
+ * must agree with the router or case variants misroute — an operator key
+ * opening `/STREAMS`, a read key locked out of its own route, the public
+ * allow-list not matching `/HEALTH`. Lowercase and strip trailing slashes
+ * before comparing anything.
+ */
+export function normalizePath(path: string): string {
+  const lowered = path.toLowerCase();
+  return lowered.length > 1 ? lowered.replace(/\/+$/, "") : lowered;
+}
+
 /** Scope a route requires, or null for the public allow-list. */
-export function requiredScope(method: string, path: string): ApiKeyScope | null {
+export function requiredScope(method: string, rawPath: string): ApiKeyScope | null {
+  const path = normalizePath(rawPath);
   if (PUBLIC_ROUTES.some((route) => route.method === method && route.path === path)) return null;
   if (path === "/api/keys" || path.startsWith("/api/keys/")) return "keys:admin";
+  // Rebuild/refresh mutate analytics state; a read key must not reach them.
+  if (path === "/api/analytics/rebuild" || path === "/api/analytics/refresh") return "analytics:admin";
   if (path.startsWith("/api/analytics/")) return "analytics:read";
   if (path.startsWith("/api/webhooks/")) return "webhooks:admin";
   if (path.startsWith("/api/outbox/")) return "outbox:replay";
@@ -82,17 +101,43 @@ export function requiredScope(method: string, path: string): ApiKeyScope | null 
 }
 
 /**
- * Metering label for a request: method + route template. Ids and Stellar
- * addresses are collapsed so no address or amount ever lands in a label.
+ * Literal path segments of every registered route. Metering labels keep
+ * only these; anything else is a caller-supplied value and collapses to
+ * `:id`, so one key cannot mint unbounded distinct usage rows (or smuggle
+ * addresses/amounts into labels) by varying path segments. When a route
+ * with a new literal segment is registered, add the segment here or its
+ * label degrades to `:id` — safe, just less precise.
+ */
+const KNOWN_SEGMENTS: ReadonlySet<string> = new Set([
+  "address", "as-of", "streams", "history", "proof", "events", "stream",
+  "api", "ingest", "stats", "keys", "usage", "audit", "rotate", "revoke",
+  "outbox", "consumers", "status", "flush", "intents", "replay", "retract",
+  "traces", "correlate", "wasm", "fallbacks", "plugins", "approve",
+  "subscriptions", "graphql", "schema", "health", "metrics",
+  "analytics", "accrual", "addresses", "assets", "forecast", "rebuild",
+  "refresh", "views",
+  "anomaly", "detections", "feedback", "incidents", "promotion", "rules",
+  "override", "promote",
+  "webhooks", "deliveries", "dlq", "retry", "endpoints", "rotate-secret",
+  "rotations", "test", "quota", "expire", "sla",
+]);
+
+/**
+ * Metering label for a request: method + route template. Only known
+ * literal segments survive; ids, addresses and anything unrecognised
+ * collapse so no address or amount ever lands in a label and label
+ * cardinality stays bounded by the route table.
  */
 export function routeLabel(method: string, path: string): string {
   const segments = path.split("/").map((segment) => {
+    if (segment === "") return segment;
+    // Stellar addresses are case-sensitive; check before lowercasing.
     if (/^[GCB][A-Z2-7]{55}$/.test(segment)) return ":address";
-    if (/^\d+$/.test(segment)) return ":id";
-    if (/^[0-9a-f]{16,}$/i.test(segment)) return ":id";
-    if (segment.length > 40) return ":id";
-    return segment;
+    const lowered = segment.toLowerCase();
+    return KNOWN_SEGMENTS.has(lowered) ? lowered : ":id";
   });
+  // Trailing slash is routing noise, not a distinct route.
+  while (segments.length > 1 && segments[segments.length - 1] === "") segments.pop();
   return `${method} ${segments.join("/")}`;
 }
 
@@ -179,7 +224,7 @@ function sendAuthError(
   // REST clients get the flat { code, error } shape used across the API.
   // Either way the rejection happens before any handler runs, so a quota
   // exhaustion mid-pagination can never leak partial data.
-  if (req.path === "/graphql") {
+  if (normalizePath(req.path) === "/graphql") {
     res.status(status).json({
       data: null,
       errors: [{ message: error, extensions: { code, ...extra } }],
@@ -194,8 +239,23 @@ function sendAuthError(
 function legacyPrincipal(config: ApiKeysApiConfig, req: express.Request, scope: ApiKeyScope): ApiKeyPrincipal | null {
   if (config.legacyBearer === false) return null;
   const presented = presentedKey(req);
-  if (scope === "analytics:read" && config.legacyAnalyticsToken && presented && constantTimeEquals(presented, config.legacyAnalyticsToken)) {
-    return { keyId: "legacy-analytics", tenantId: "legacy", scopes: ["analytics:read"], legacy: true, rateLimitPerMinute: null, hourlyQuota: null };
+  if (
+    (scope === "analytics:read" || scope === "analytics:admin") &&
+    config.legacyAnalyticsToken &&
+    presented &&
+    constantTimeEquals(presented, config.legacyAnalyticsToken)
+  ) {
+    // The legacy bearer token is the operator's pre-#811 analytics
+    // credential and always covered rebuild/refresh too; migration keeps
+    // that reach. It is not a read key and grants nothing outside analytics.
+    return {
+      keyId: "legacy-analytics",
+      tenantId: "legacy",
+      scopes: ["analytics:read", "analytics:admin"],
+      legacy: true,
+      rateLimitPerMinute: null,
+      hourlyQuota: null,
+    };
   }
   if (scope === "webhooks:admin" && config.legacyTenantDirectory) {
     const header = req.headers["x-streampay-webhook-key"];
@@ -269,8 +329,17 @@ export function apiKeyMiddleware(store: ApiKeyStore, config: ApiKeysApiConfig, m
     }
 
     if (!principal.legacy) {
-      const rateLimit = principal.rateLimitPerMinute ?? config.defaultRateLimitPerMinute ?? DEFAULT_RATE_LIMIT_PER_MINUTE;
-      const hourlyQuota = principal.hourlyQuota ?? config.defaultHourlyQuota ?? DEFAULT_HOURLY_QUOTA;
+      // Clamp to the hard ceilings as well as validating at creation, so
+      // rows minted before the caps (or an over-cap deployment default)
+      // are still bounded.
+      const rateLimit = Math.min(
+        principal.rateLimitPerMinute ?? config.defaultRateLimitPerMinute ?? DEFAULT_RATE_LIMIT_PER_MINUTE,
+        MAX_RATE_LIMIT_PER_MINUTE
+      );
+      const hourlyQuota = Math.min(
+        principal.hourlyQuota ?? config.defaultHourlyQuota ?? DEFAULT_HOURLY_QUOTA,
+        MAX_HOURLY_QUOTA
+      );
       const budget = budgets.consume(principal, rateLimit, hourlyQuota, nowMs);
       if (!budget.ok) {
         res.setHeader("Retry-After", String(budget.retryAfterSeconds));
@@ -374,6 +443,12 @@ export function registerApiKeyRoutes(app: express.Express, store: ApiKeyStore, c
       if (Array.isArray(body.scopes) && scopes.length !== body.scopes.length) {
         throw new ApiKeyError(400, "invalid_scopes", "scopes contains an unknown scope");
       }
+      // Privilege-escalation guard: operator:admin is the deployment-wide
+      // scope, so only the admin token may grant it. A tenant keys:admin
+      // key minting one would promote itself out of its tenant.
+      if (manager.tenantId !== null && scopes.includes("operator:admin")) {
+        throw new ApiKeyError(403, "scope_not_grantable", "only the admin token can grant the operator:admin scope");
+      }
       let expiresAtMs: number | null = null;
       if (body.expires_at !== undefined && body.expires_at !== null) {
         expiresAtMs = typeof body.expires_at === "number" ? body.expires_at : Date.parse(String(body.expires_at));
@@ -408,7 +483,17 @@ export function registerApiKeyRoutes(app: express.Express, store: ApiKeyStore, c
   app.post(
     "/api/keys/:id/rotate",
     handle((manager, req) => {
-      const rotated = store.rotateKey(String(req.params.id ?? ""), manager.tenantId, manager.actor, now());
+      const id = String(req.params.id ?? "");
+      // Same escalation guard as creation: rotation hands back a fresh
+      // plaintext, so a tenant key must not rotate an operator:admin key
+      // into its own hands. Revoking one stays allowed (defensive).
+      if (manager.tenantId !== null) {
+        const existing = store.getKey(id, manager.tenantId, now());
+        if (existing?.scopes.includes("operator:admin")) {
+          throw new ApiKeyError(403, "scope_not_grantable", "only the admin token can rotate an operator:admin key");
+        }
+      }
+      const rotated = store.rotateKey(id, manager.tenantId, manager.actor, now());
       return { ...rotated.key, key: rotated.plaintext };
     })
   );

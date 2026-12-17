@@ -17,11 +17,25 @@ import type Database from "better-sqlite3";
 export const API_KEY_SCOPES = [
   "streams:read",
   "analytics:read",
+  // Mutating analytics operations (rebuild/refresh). A read key must never
+  // be able to change data, so these sit behind their own scope.
+  "analytics:admin",
   "webhooks:admin",
   "outbox:replay",
   "keys:admin",
   "operator:admin",
 ] as const;
+
+/**
+ * Hard ceilings for per-key budgets. Defaults are 300/minute and
+ * 10,000/hour (see middleware); a key may be given more headroom than the
+ * default, but never an unbounded budget — one leaked or misconfigured
+ * key must not be able to monopolise the indexer. Enforced at creation
+ * and clamped again at enforcement time so rows minted before the caps
+ * existed are bounded too.
+ */
+export const MAX_RATE_LIMIT_PER_MINUTE = 10_000;
+export const MAX_HOURLY_QUOTA = 1_000_000;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
@@ -135,10 +149,10 @@ interface KeyRow {
   last_used_at: number | null;
 }
 
-function positiveLimit(name: string, value: number | null | undefined): number | null {
+function positiveLimit(name: string, value: number | null | undefined, max: number): number | null {
   if (value === undefined || value === null) return null;
-  if (!Number.isInteger(value) || value < 1) {
-    throw new ApiKeyError(400, "invalid_limit", `${name} must be a positive integer or null`);
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new ApiKeyError(400, "invalid_limit", `${name} must be an integer between 1 and ${max}, or null for the deployment default`);
   }
   return value;
 }
@@ -244,8 +258,8 @@ export class ApiKeyStore {
         prefix,
         digest(plaintext),
         JSON.stringify(scopes),
-        positiveLimit("rate_limit_per_minute", input.rateLimitPerMinute),
-        positiveLimit("hourly_quota", input.hourlyQuota),
+        positiveLimit("rate_limit_per_minute", input.rateLimitPerMinute, MAX_RATE_LIMIT_PER_MINUTE),
+        positiveLimit("hourly_quota", input.hourlyQuota, MAX_HOURLY_QUOTA),
         nowMs,
         expiresAt
       );

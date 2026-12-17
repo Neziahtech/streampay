@@ -495,16 +495,25 @@ very next request.
 | Scope | Routes |
 |---|---|
 | `streams:read` | `/streams*`, `/address/*`, `/events/stream`, `POST /graphql` |
-| `analytics:read` | `/api/analytics/*` |
+| `analytics:read` | `/api/analytics/*` reads |
+| `analytics:admin` | `POST /api/analytics/rebuild`, `POST /api/analytics/refresh` (mutations; a read key cannot change data) |
 | `webhooks:admin` | `/api/webhooks/*` (tenant comes from the key) |
 | `outbox:replay` | `/api/outbox/*` |
 | `keys:admin` | `/api/keys*` for the key's own tenant |
 | `operator:admin` | `/metrics`, `/api/ingest/stats`, `/api/traces/*`, `/api/anomaly/*`, `/api/wasm/*`, anything unrecognised |
 
+Scopes are independent — holding one never implies another — and path
+matching for the scope check is case-insensitive with trailing slashes
+ignored, exactly like the router, so case variants cannot misroute a
+check. `operator:admin` can only be granted (or rotated) with the admin
+token; a tenant `keys:admin` key attempting either gets
+`403 { code: "scope_not_grantable" }`.
+
 Unknown routes fail closed: no key is `401`, a key without the scope is
 `403 { code: "insufficient_scope", required_scope }`. Each key has a
-per-minute rate limit (default 300) and an hourly quota (default 10,000),
-overridable per key; exhaustion is `429` with `Retry-After`,
+per-minute rate limit (default 300, maximum 10,000) and an hourly quota
+(default 10,000, maximum 1,000,000), overridable per key within those
+ceilings; exhaustion is `429` with `Retry-After`,
 `retry_after_seconds`, and `X-RateLimit-*` / `X-Quota-*` budget headers on
 authenticated responses. GraphQL rejections use the GraphQL error envelope
 with the same codes and never return partial data. On `POST /graphql` the
@@ -526,9 +535,10 @@ another tenant's key ids read as `404`):
 Migration from bearer tokens: set `INDEXER_API_ADMIN_TOKEN` and
 `INDEXER_API_KEYS_ENABLED=1`, mint keys with the admin token, move clients
 over, then set `INDEXER_API_LEGACY_BEARER=0`. Until then the analytics
-bearer token still opens analytics routes and webhook tenant keys still
-open webhook routes; neither grants anything else. The admin token only
-manages keys — it has no data-route access. See
+bearer token still opens analytics routes (reads and rebuild/refresh — it
+is the operator's pre-existing credential, not a read key) and webhook
+tenant keys still open webhook routes; neither grants anything else. The
+admin token only manages keys — it has no data-route access. See
 [docs/INDEXER_OPERATIONS.md](../docs/INDEXER_OPERATIONS.md) §1.4.
 
 ---

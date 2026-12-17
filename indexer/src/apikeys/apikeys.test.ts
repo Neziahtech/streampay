@@ -6,7 +6,7 @@ import { createApp } from "../index.js";
 import { AnalyticsMetrics } from "../analytics/metrics.js";
 import { AnalyticsRefresher } from "../analytics/refresh.js";
 import { TenantDirectory } from "../webhooks/tenants.js";
-import { UsageMeter, type ApiKeyScope } from "./store.js";
+import { MAX_HOURLY_QUOTA, MAX_RATE_LIMIT_PER_MINUTE, UsageMeter, type ApiKeyScope } from "./store.js";
 import { requiredScope, routeLabel, type ApiKeysApiConfig } from "./middleware.js";
 
 const ADMIN = "test-admin-token-0123456789";
@@ -388,4 +388,137 @@ test("legacy migration credentials work behind config and stop when disabled", a
   // API keys still work with legacy paths off.
   const reader = await strict.createKey("acme", ["analytics:read"]);
   assert.equal((await request(strict.port, "GET", "/api/analytics/views", { key: reader.key })).status, 503);
+});
+
+test("review fix 1: tenant keys:admin cannot grant or rotate operator:admin, and limits are capped", async (t) => {
+  const h = await harness(t);
+  const acmeAdmin = await h.createKey("acme", ["keys:admin"]);
+
+  // A tenant admin minting an operator key would promote itself out of its
+  // tenant; only the admin token may grant operator:admin.
+  const escalate = await request(h.port, "POST", "/api/keys", {
+    key: acmeAdmin.key,
+    body: { name: "sneaky", scopes: ["operator:admin"] },
+  });
+  assert.equal(escalate.status, 403, escalate.text);
+  assert.equal(escalate.data.code, "scope_not_grantable");
+
+  const operator = await h.createKey("acme", ["operator:admin"]); // via admin token
+  assert.equal((await request(h.port, "GET", "/metrics", { key: operator.key })).status, 200);
+
+  // Rotation hands back a fresh plaintext, so it is guarded the same way;
+  // the refused rotation must not disturb the existing key.
+  const rotate = await request(h.port, "POST", `/api/keys/${operator.id}/rotate`, { key: acmeAdmin.key });
+  assert.equal(rotate.status, 403, rotate.text);
+  assert.equal(rotate.data.code, "scope_not_grantable");
+  assert.equal((await request(h.port, "GET", "/metrics", { key: operator.key })).status, 200);
+
+  // Budgets have hard ceilings, whoever is asking.
+  for (const auth of [{ key: acmeAdmin.key }, { bearer: ADMIN }]) {
+    const tooFast = await request(h.port, "POST", "/api/keys", {
+      ...auth,
+      body: { tenant_id: "acme", name: "fast", scopes: ["streams:read"], rate_limit_per_minute: MAX_RATE_LIMIT_PER_MINUTE + 1 },
+    });
+    assert.equal(tooFast.status, 400, tooFast.text);
+    assert.equal(tooFast.data.code, "invalid_limit");
+    const tooBig = await request(h.port, "POST", "/api/keys", {
+      ...auth,
+      body: { tenant_id: "acme", name: "big", scopes: ["streams:read"], hourly_quota: MAX_HOURLY_QUOTA + 1 },
+    });
+    assert.equal(tooBig.status, 400, tooBig.text);
+    assert.equal(tooBig.data.code, "invalid_limit");
+  }
+  const atCap = await request(h.port, "POST", "/api/keys", {
+    key: acmeAdmin.key,
+    body: {
+      name: "capped",
+      scopes: ["streams:read"],
+      rate_limit_per_minute: MAX_RATE_LIMIT_PER_MINUTE,
+      hourly_quota: MAX_HOURLY_QUOTA,
+    },
+  });
+  assert.equal(atCap.status, 201, atCap.text);
+  assert.equal(atCap.data.rate_limit_per_minute, MAX_RATE_LIMIT_PER_MINUTE);
+  assert.equal(atCap.data.hourly_quota, MAX_HOURLY_QUOTA);
+});
+
+test("review fix 2: analytics:read cannot rebuild or refresh; analytics:admin can", async (t) => {
+  assert.equal(requiredScope("POST", "/api/analytics/rebuild"), "analytics:admin");
+  assert.equal(requiredScope("POST", "/api/analytics/refresh"), "analytics:admin");
+  assert.equal(requiredScope("GET", "/api/analytics/refresh/stats"), "analytics:read");
+  assert.equal(requiredScope("GET", "/api/analytics/views"), "analytics:read");
+
+  const h = await harness(t);
+  const reader = await h.createKey("acme", ["analytics:read"]);
+  const admin = await h.createKey("acme", ["analytics:admin"]);
+
+  for (const path of ["/api/analytics/rebuild", "/api/analytics/refresh"]) {
+    const denied = await request(h.port, "POST", path, { key: reader.key, body: {} });
+    assert.equal(denied.status, 403, `${path}: ${denied.text}`);
+    assert.equal(denied.data.code, "insufficient_scope");
+    assert.equal(denied.data.required_scope, "analytics:admin");
+    // 503 = authorised but analytics disabled in the harness.
+    const allowed = await request(h.port, "POST", path, { key: admin.key, body: {} });
+    assert.equal(allowed.status, 503, `${path}: ${allowed.text}`);
+    // The legacy operator bearer token keeps its pre-#811 reach in migration.
+    const legacy = await request(h.port, "POST", path, { bearer: ANALYTICS_TOKEN, body: {} });
+    assert.equal(legacy.status, 503, `${path}: ${legacy.text}`);
+  }
+
+  // Scopes stay independent: read opens reads, admin alone does not.
+  assert.equal((await request(h.port, "GET", "/api/analytics/views", { key: reader.key })).status, 503);
+  assert.equal((await request(h.port, "GET", "/api/analytics/views", { key: admin.key })).status, 403);
+});
+
+test("review fix 3: path case and trailing slash cannot misroute the scope check", async (t) => {
+  // Express routing is case-insensitive and trailing-slash tolerant; the
+  // scope map must resolve the same route the router will.
+  assert.equal(requiredScope("GET", "/STREAMS"), "streams:read");
+  assert.equal(requiredScope("GET", "/Api/Webhooks/endpoints"), "webhooks:admin");
+  assert.equal(requiredScope("POST", "/API/KEYS"), "keys:admin");
+  assert.equal(requiredScope("GET", "/HEALTH"), null);
+  assert.equal(requiredScope("POST", "/api/analytics/REBUILD/"), "analytics:admin");
+  assert.equal(requiredScope("GET", "/streams/"), "streams:read");
+
+  const h = await harness(t);
+  const streams = await h.createKey("acme", ["streams:read"]);
+  const operator = await h.createKey("acme", ["operator:admin"]);
+  const keys = await h.createKey("acme", ["keys:admin"]);
+
+  assert.equal((await request(h.port, "GET", "/STREAMS", { key: streams.key })).status, 200);
+  assert.equal((await request(h.port, "GET", "/STREAMS", { key: operator.key })).status, 403);
+  assert.equal((await request(h.port, "GET", "/API/KEYS", { key: keys.key })).status, 200);
+  const mint = await request(h.port, "POST", "/API/KEYS", {
+    key: operator.key,
+    body: { name: "sneaky", scopes: ["streams:read"] },
+  });
+  assert.equal(mint.status, 403, mint.text);
+  assert.equal(mint.data.required_scope, "keys:admin");
+  assert.equal((await request(h.port, "GET", "/HEALTH")).status, 200);
+});
+
+test("review fix 4: metering labels collapse unknown segments to :id", async (t) => {
+  assert.equal(routeLabel("GET", "/streams/some-random-id/history"), "GET /streams/:id/history");
+  assert.equal(routeLabel("GET", "/api/whatever-1/whatever-2"), "GET /api/:id/:id");
+  assert.equal(routeLabel("GET", "/STREAMS/42"), "GET /streams/:id");
+  assert.equal(
+    routeLabel("POST", "/api/webhooks/endpoints/ep_123/rotate-secret"),
+    "POST /api/webhooks/endpoints/:id/rotate-secret"
+  );
+  assert.equal(routeLabel("GET", `/address/${ADDRESS}/streams`), "GET /address/:address/streams");
+
+  const h = await harness(t);
+  const admin = await h.createKey("acme", ["keys:admin"]);
+  const reader = await h.createKey("acme", ["streams:read"]);
+  // Three distinct caller-chosen segments must land in one usage row.
+  await request(h.port, "GET", "/streams/alpha-1", { key: reader.key });
+  await request(h.port, "GET", "/streams/beta-2", { key: reader.key });
+  await request(h.port, "GET", "/streams/gamma-3", { key: reader.key });
+
+  const usage = await request(h.port, "GET", "/api/keys/usage", { key: admin.key });
+  const rows = usage.data.usage.filter((row: any) => row.key_id === reader.id);
+  const collapsed = rows.filter((row: any) => row.route === "GET /streams/:id");
+  assert.equal(collapsed.length, 1, JSON.stringify(rows));
+  assert.equal(collapsed[0].requests, 3);
+  assert.equal(JSON.stringify(rows).includes("alpha-1"), false, "raw segment must not reach the label");
 });
