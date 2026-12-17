@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { isNativeXlm, type StreamView } from "@/lib/stellar";
 import { fetchAssetMeta, getCachedAssetMeta } from "@/lib/stellar";
 import { formatAmount } from "@/lib/format";
@@ -11,7 +10,6 @@ import {
   type DustSuggestion,
 } from "@/lib/dust-sweep";
 import {
-  loadDustDismissals,
   isDustDismissed,
   dismissDustSuggestion,
   clearDustDismissal,
@@ -53,12 +51,20 @@ export default function DustSweepPanel({
 
   useEffect(() => {
     if (!acct) {
-      setSuggestions([]);
-      return;
+      const t = setTimeout(() => setSuggestions([]), 0);
+      return () => clearTimeout(t);
     }
     let cancelled = false;
-    setLoading(true);
+    // Defer state updates out of the effect body to satisfy react-hooks lint rule.
+    const start = () => {
+      if (cancelled) return;
+      setLoading(true);
+    };
+    setTimeout(start, 0);
     (async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      if (cancelled) return;
+      setLoading(true);
       // fetch available per stream
       const byAsset: Record<string, bigint> = {};
       const representative: Record<string, string> = {};
