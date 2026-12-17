@@ -78,6 +78,16 @@ export function registerGraphQLRoutes(
         : {};
     const tenant =
       typeof body.tenant === "string" && body.tenant.length > 0 ? body.tenant : DEFAULT_TENANT;
+    // With API keys enforced (#811) the tenant is bound to the key; a body
+    // tenant naming someone else is rejected rather than silently honoured.
+    const keyTenant = req.apiKeyPrincipal?.tenantId;
+    if (keyTenant && typeof body.tenant === "string" && body.tenant.length > 0 && body.tenant !== keyTenant) {
+      return res.status(403).json({
+        data: null,
+        errors: [{ message: "tenant does not match the API key", extensions: { code: "tenant_mismatch" } }],
+      });
+    }
+    const tenant = keyTenant ?? (typeof body.tenant === "string" && body.tenant.length > 0 ? body.tenant : "default");
     try {
       const result = executePersistedQuery(queryId, variables, {
         store,

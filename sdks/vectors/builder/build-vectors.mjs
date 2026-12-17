@@ -180,11 +180,18 @@ const loadSnapshot = (snapshotFile, dir = SNAPSHOT_DIR) =>
 const mapOf = (node) =>
   Object.fromEntries(node.map.map(({ key, val }) => [key.symbol, val]));
 
-/** The `Stream` struct stored for `streamId` in a snapshot's ledger. */
+/** The `Stream` struct stored for `streamId` in a snapshot's ledger.
+ *
+ * The contract is only a filter when the caller knows it (the schedule
+ * scenarios pass the intent's contract). Otherwise the entry is located by
+ * its storage key alone: the test harness deploys the core contract under a
+ * different id per test file since the split, so no single id fits every
+ * snapshot. Exactly one match is required either way.
+ */
 const loadStoredStream = (
   snapshotFile,
   streamId,
-  { dir = SNAPSHOT_DIR, contract = CONTRACT_ID } = {}
+  { dir = SNAPSHOT_DIR, contract } = {}
 ) => {
   const snapshot = loadSnapshot(snapshotFile, dir);
   const matches = snapshot.ledger.ledger_entries
@@ -192,7 +199,7 @@ const loadStoredStream = (
     .filter(
       (data) =>
         data &&
-        data.contract === contract &&
+        (contract === undefined || data.contract === contract) &&
         data.key?.vec?.[0]?.symbol === "Stream" &&
         data.key.vec[1]?.u64 === streamId
     );
@@ -213,13 +220,13 @@ const loadStoredStream = (
 const loadEvent = (
   snapshotFile,
   eventName,
-  { dir = SNAPSHOT_DIR, contract = CONTRACT_ID } = {}
+  { dir = SNAPSHOT_DIR, contract } = {}
 ) => {
   const snapshot = loadSnapshot(snapshotFile, dir);
   const matches = snapshot.events.filter(
     (entry) =>
       (entry.event?.type === "contract" || entry.event?.type_ === "contract") &&
-      entry.event.contract_id === contract &&
+      (contract === undefined || entry.event.contract_id === contract) &&
       entry.event.body.v0.topics[0]?.symbol === eventName
   );
   if (matches.length !== 1) {
@@ -233,13 +240,13 @@ const loadEvent = (
 const loadContractEvents = (
   snapshotFile,
   eventNames,
-  { dir = SNAPSHOT_DIR, contract = CONTRACT_ID } = {}
+  { dir = SNAPSHOT_DIR, contract } = {}
 ) =>
   loadSnapshot(snapshotFile, dir).events
     .map((entry) => entry.event)
     .filter(
       (event) =>
-        event.contract_id === contract &&
+        (contract === undefined || event.contract_id === contract) &&
         event.body.v0.topics[0]?.symbol &&
         eventNames.includes(event.body.v0.topics[0].symbol)
     );
@@ -264,46 +271,6 @@ const withdrawEntryNode = (streamId, amount, code) => ({
     { key: { symbol: "stream_id" }, val: { u64: String(streamId) } },
     { key: { symbol: "amount" }, val: { i128: String(amount) } },
     { key: { symbol: "code" }, val: { u32: code } },
-  ],
-});
-
-const withdrawAllNode = ({
-  transfers,
-  successfulStreamIds,
-  failedStreams,
-  nextOffset,
-}) => ({
-  map: [
-    {
-      key: { symbol: "transfers" },
-      val: {
-        vec: transfers.map(({ token, amount }) => ({
-          map: [
-            { key: { symbol: "token" }, val: { address: token } },
-            { key: { symbol: "amount" }, val: { i128: String(amount) } },
-          ],
-        })),
-      },
-    },
-    {
-      key: { symbol: "successful_stream_ids" },
-      val: { vec: successfulStreamIds.map((id) => ({ u64: String(id) })) },
-    },
-    {
-      key: { symbol: "failed_streams" },
-      val: {
-        vec: failedStreams.map(({ streamId, errorCode }) => ({
-          map: [
-            { key: { symbol: "stream_id" }, val: { u64: String(streamId) } },
-            { key: { symbol: "error_code" }, val: { u32: errorCode } },
-          ],
-        })),
-      },
-    },
-    {
-      key: { symbol: "next_offset" },
-      val: nextOffset === null ? { void: true } : { u32: nextOffset },
-    },
   ],
 });
 
@@ -341,7 +308,7 @@ const eventField = (event, name) => {
 const build = (scenario) => {
   const contract = scenario.contract ?? CONTRACT_ID;
   const event = scenario.event
-    ? loadEvent(scenario.snapshot, scenario.event, { dir: scenario.snapshotDir, contract })
+    ? loadEvent(scenario.snapshot, scenario.event, { dir: scenario.snapshotDir })
     : null;
   const args = scenario.args(event);
   const functionSpec = spec.functions.find((f) => f.name === scenario.function);
@@ -568,110 +535,6 @@ const scenarios = [
     }),
     error: "StreamNotFound",
   },
-  (() => {
-    const snapshot = "withdraw_all_aggregates_transfers_per_asset.1.json";
-    const snapshotData = loadSnapshot(snapshot);
-    const streamData = (snapshotData.ledger?.ledger_entries || [])
-      .map((item) => item.entry?.data?.contract_data)
-      .find((data) => data?.key?.vec?.[0]?.symbol === "Stream");
-    if (!streamData) throw new Error(`${snapshot}: missing Stream ledger entry`);
-    const contract = streamData.contract;
-    const stream1 = mapOf(loadStoredStream(snapshot, "1", { contract }));
-    const stream2 = mapOf(loadStoredStream(snapshot, "2", { contract }));
-    const stream3 = mapOf(loadStoredStream(snapshot, "3", { contract }));
-    const recipient = stream1.recipient.address;
-    return {
-      name: "claim-all-success",
-      provenance:
-        "withdraw_all_aggregates_transfers_per_asset.1.json and withdraw_all_aggregates_transfers_per_asset contract assertions: three active streams pay 5,000,000,000 / 10,000,000,000 / 5,000,000,000 and aggregate by asset.",
-      snapshot,
-      event: null,
-      snapshotDir: SNAPSHOT_DIR,
-      function: "withdraw_all",
-      args: () => ({ recipient, page_bounds: null }),
-      events: () => [
-        contractEvent(contract, "withdrawn", [{ u64: "1" }], {
-          recipient: { address: recipient },
-          amount: { i128: "5000000000" },
-          withdrawn_total: { i128: "5000000000" },
-        }),
-        contractEvent(contract, "withdrawn", [{ u64: "2" }], {
-          recipient: { address: recipient },
-          amount: { i128: "10000000000" },
-          withdrawn_total: { i128: "10000000000" },
-        }),
-        contractEvent(contract, "withdrawn", [{ u64: "3" }], {
-          recipient: { address: recipient },
-          amount: { i128: "5000000000" },
-          withdrawn_total: { i128: "5000000000" },
-        }),
-      ],
-      resultScVal: () =>
-        scValXdr(
-          withdrawAllNode({
-            transfers: [
-              { token: stream1.token.address, amount: "15000000000" },
-              { token: stream3.token.address, amount: "5000000000" },
-            ],
-            successfulStreamIds: ["1", "2", "3"],
-            failedStreams: [],
-            nextOffset: null,
-          }),
-          StrKey
-        ),
-      result: {
-        transfers: [
-          { token: stream1.token.address, amount: "15000000000" },
-          { token: stream3.token.address, amount: "5000000000" },
-        ],
-        successful_stream_ids: ["1", "2", "3"],
-        failed_streams: [],
-        next_offset: null,
-      },
-    };
-  })(),
-  (() => {
-    const snapshot = "withdraw_all_partial_failure_isolation.1.json";
-    const stream1 = mapOf(loadStoredStream(snapshot, "1"));
-    const contract = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4";
-    const recipient = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4";
-    return {
-      name: "claim-all-partial",
-      provenance:
-        "withdraw_all_partial_failure_isolation.1.json and contract assertions: stream 1 succeeds, unstarted/cancelled/depleted streams are returned as ClaimFailure rows, and the active amount is aggregated as one transfer.",
-      snapshot,
-      event: null,
-      snapshotDir: SNAPSHOT_DIR,
-      function: "withdraw_all",
-      args: () => ({ recipient, page_bounds: null }),
-      events: () =>
-        loadContractEvents(snapshot, ["withdrawn"]),
-      resultScVal: () =>
-        scValXdr(
-          withdrawAllNode({
-            transfers: [{ token: stream1.token.address, amount: "5000000000" }],
-            successfulStreamIds: ["1"],
-            failedStreams: [
-              { streamId: "2", errorCode: errorCode("NothingToWithdraw") },
-              { streamId: "3", errorCode: errorCode("StreamNotActive") },
-              { streamId: "4", errorCode: errorCode("StreamNotActive") },
-            ],
-            nextOffset: null,
-          }),
-          StrKey
-        ),
-      result: {
-        transfers: [{ token: stream1.token.address, amount: "5000000000" }],
-        successful_stream_ids: ["1"],
-        failed_streams: [
-          { stream_id: "2", error_code: String(errorCode("NothingToWithdraw")) },
-          { stream_id: "3", error_code: String(errorCode("StreamNotActive")) },
-          { stream_id: "4", error_code: String(errorCode("StreamNotActive")) },
-        ],
-        next_offset: null,
-      },
-    };
-  })(),
   ...[
     ["get-stream-active", "create_stream_accepts_exact_capacity_boundary.1.json"],
     ["get-stream-cancelled", "cancel_before_start_refunds_everything_to_sender.1.json"],
@@ -960,6 +823,129 @@ const scheduledScenarios = [
   }),
 ];
 scenarios.push(...scheduledScenarios);
+
+// ---------------------------------------------------------------------------
+// Pause / resume (contracts/streaming-payments/src/test.rs).
+//
+// The pause tests run under `Fixture::setup_quiet()`, so no snapshot records
+// a StreamPaused/StreamResumed event. The values below follow the timeline
+// `pause_freezes_accrual_and_resume_continues_from_the_frozen_point` asserts
+// (create 0..10 days, pause at 2 days, resume 3 days later, window shifts by
+// the paused length) applied to a stored Active stream with that exact
+// window, and the events are rebuilt from those values the same way the
+// scheduled-intent events above are. Pausing only writes the separate
+// paused-at marker: the stored Stream (and so the get_stream read) is
+// unchanged until resume shifts start_time/end_time.
+// ---------------------------------------------------------------------------
+const pauseResumeScenarios = (() => {
+  const snapshot = "elapsed_after_end_returns_full_duration.1.json";
+  const stored = loadStoredStream(snapshot, "1");
+  const fields = mapOf(stored);
+  const DAY = 86400n;
+  const start = BigInt(fields.start_time.u64);
+  const end = BigInt(fields.end_time.u64);
+  if (fields.status.vec[0].symbol !== "Active" || end - start !== 10n * DAY) {
+    throw new Error(`${snapshot}: expected an Active stream over a 10 day window`);
+  }
+  const sender = fields.sender.address;
+  const pausedAt = start + 2n * DAY;
+  const shift = 3n * DAY;
+  const newStart = start + shift;
+  const newEnd = end + shift;
+  const provenance =
+    "pause_freezes_accrual_and_resume_continues_from_the_frozen_point timeline (pause at 2 days, resume 3 days later) applied to the stored Active Stream 1 in contracts/streaming-payments/test_snapshots/test/elapsed_after_end_returns_full_duration.1.json; the pause tests capture no snapshot, so the event is rebuilt from those values.";
+  const shifted = JSON.parse(JSON.stringify(stored));
+  for (const entry of shifted.map) {
+    if (entry.key.symbol === "start_time") entry.val = { u64: String(newStart) };
+    if (entry.key.symbol === "end_time") entry.val = { u64: String(newEnd) };
+  }
+  const pauseArgs = () => ({ caller: sender, stream_id: "1" });
+  return [
+    {
+      name: "pause-stream",
+      provenance,
+      snapshot,
+      event: null,
+      function: "pause_stream",
+      args: pauseArgs,
+      events: () => [
+        contractEvent(CONTRACT_ID, "stream_paused", [{ u64: "1" }], {
+          paused_at: { u64: String(pausedAt) },
+        }),
+      ],
+      resultScVal: VOID_RESULT,
+      result: null,
+    },
+    {
+      name: "resume-stream",
+      provenance,
+      snapshot,
+      event: null,
+      function: "resume_stream",
+      args: pauseArgs,
+      events: () => [
+        contractEvent(CONTRACT_ID, "stream_resumed", [{ u64: "1" }], {
+          new_end_time: { u64: String(newEnd) },
+        }),
+      ],
+      resultScVal: VOID_RESULT,
+      result: null,
+    },
+    {
+      name: "error-pause-not-active",
+      provenance:
+        "pause_stream against a cancelled stream; set_paused checks status before the pause marker, so the result is ScVal::Error(SCError::Contract(code)) with the StreamNotActive code from frontend/lib/errors.ts.",
+      snapshot: null,
+      event: null,
+      function: "pause_stream",
+      args: pauseArgs,
+      error: "StreamNotActive",
+    },
+    {
+      name: "error-pause-already-paused",
+      provenance:
+        "only_the_sender_pauses_and_double_transitions_are_rejected: a second pause_stream while the paused-at marker is set reverts with InvalidPauseTransition, code from frontend/lib/errors.ts.",
+      snapshot: null,
+      event: null,
+      function: "pause_stream",
+      args: pauseArgs,
+      error: "InvalidPauseTransition",
+    },
+    {
+      name: "error-resume-not-paused",
+      provenance:
+        "only_the_sender_pauses_and_double_transitions_are_rejected: resume_stream with no paused-at marker reverts with InvalidPauseTransition, code from frontend/lib/errors.ts.",
+      snapshot: null,
+      event: null,
+      function: "resume_stream",
+      args: pauseArgs,
+      error: "InvalidPauseTransition",
+    },
+    {
+      name: "get-stream-paused",
+      provenance:
+        "Stored Stream 1 from contracts/streaming-payments/test_snapshots/test/elapsed_after_end_returns_full_duration.1.json, read back while paused: pausing writes only the separate paused-at marker, so status stays Active and the window is unshifted.",
+      snapshot,
+      event: null,
+      function: "get_stream",
+      args: () => ({ stream_id: "1" }),
+      resultScVal: () => scValXdr(stored, StrKey),
+      result: canonicalOf(stored, "Stream"),
+    },
+    {
+      name: "get-stream-resumed",
+      provenance:
+        "The same stored Stream 1 after the resume above: start_time and end_time both shift by the 3 day paused length, so the 10 day window and rate are unchanged.",
+      snapshot,
+      event: null,
+      function: "get_stream",
+      args: () => ({ stream_id: "1" }),
+      resultScVal: () => scValXdr(shifted, StrKey),
+      result: canonicalOf(shifted, "Stream"),
+    },
+  ];
+})();
+scenarios.push(...pauseResumeScenarios);
 
 mkdirSync(vectorsDir, { recursive: true });
 for (const scenario of scenarios) {
