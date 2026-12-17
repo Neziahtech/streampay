@@ -608,6 +608,11 @@ pub enum DataKey {
     StreamTemplateLineage(u64),
     #[cfg_attr(
         not(target_family = "wasm"),
+        doc = " Whether a template version has been deprecated/superseded by admin (persistent storage)."
+    )]
+    TemplateDeprecated(u32, u32),
+    #[cfg_attr(
+        not(target_family = "wasm"),
         doc = " Integrator callback hook registered for stream and event class (persistent storage)."
     )]
     StreamHook(u64, Symbol),

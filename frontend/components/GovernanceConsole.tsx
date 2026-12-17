@@ -16,6 +16,7 @@ import {
 import {
   governanceContractId,
   prepareGovernanceMutation,
+  readAssetImpactPreview,
   readAssetPolicy,
   readGovernanceSnapshot,
   submitPreparedGovernanceMutation,
@@ -46,6 +47,7 @@ const MAX_AUDIT_ENTRIES = 100;
 export default function GovernanceConsole() {
   const { address, signTransaction, connectionState } = useWallet();
   const [snapshot, setSnapshot] = useState<GovernanceSnapshot | null>(null);
+  const [assetImpact, setAssetImpact] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => BigInt(Math.floor(Date.now() / 1000)));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -65,8 +67,12 @@ export default function GovernanceConsole() {
     setLoading(true);
     setError(null);
     try {
-      const next = await readGovernanceSnapshot(inspectedAssets.current.length ? inspectedAssets.current : undefined);
+      const [next, impact] = await Promise.all([
+        readGovernanceSnapshot(inspectedAssets.current.length ? inspectedAssets.current : undefined),
+        readAssetImpactPreview(),
+      ]);
       setSnapshot(next);
+      setAssetImpact(impact);
       setNow(BigInt(Math.floor(Date.now() / 1000)));
     } catch (cause) {
       setSnapshot(null);
@@ -206,7 +212,7 @@ export default function GovernanceConsole() {
         <div className="governance-grid">
           <GovernanceQueuePanel snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
           <PolicyBoundsPanel key={JSON.stringify(snapshot.globalPolicy)} snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
-          <AssetAllowlistPanel snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} onInspect={inspect} />
+          <AssetAllowlistPanel snapshot={snapshot} assetImpact={assetImpact} address={address} now={now} busy={busy} onReview={review} onInspect={inspect} />
           <GovernorSetPanel snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
           <KeyRotationPanel key={`${snapshot.signers.join(",")}:${snapshot.vetoWindow}`} snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
           <GovernanceAuditLogPanel entries={entries} onClear={() => setEntries([])} />
