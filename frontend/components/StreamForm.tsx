@@ -10,9 +10,11 @@ import {
 } from "@/lib/stellar";
 import {
   readApprovedTemplateAction,
+  readLatestTemplateVersionAction,
   readMultisigConfigAction,
   readStreamPolicyAction,
 } from "@/app/actions";
+import type { ApprovedTemplateView } from "@/lib/stellar-read";
 import {
   durationSecondsToDaysString,
   formatDuration,
@@ -28,6 +30,14 @@ import { useLocale } from "@/lib/i18n/provider";
 import { parseTokenAmount } from "@/lib/i18n/amounts";
 import { durationSecondsFromDays } from "@/lib/duration";
 import RecipientBookPicker from "@/components/RecipientBookPicker";
+import { useOptionalWallet } from "@/lib/wallet-context";
+import {
+  recordTemplateRecent,
+  toggleFavouriteTemplate,
+} from "@/lib/templates/personal-library";
+import PersonalTemplateLibrary, {
+  type SelectedLibraryTemplate,
+} from "@/components/PersonalTemplateLibrary";
 import {
   durationSeconds,
   mapCreationErrorToField,
@@ -78,6 +88,9 @@ export default function StreamForm({
   submitting = false,
   sender,
   presetRequest = null,
+  showTemplateLibrary = false,
+  checkLatestVersion = readLatestTemplateVersionAction,
+  fetchApprovedTemplate = readApprovedTemplateAction,
 }: {
   onCreate: (args: StreamArgs) => Promise<void>;
   /**
@@ -108,13 +121,15 @@ export default function StreamForm({
    * and unit tests depend on. Normal callers omit it and drive `busy` via submit.
    */
   submitting?: boolean;
-  /**
-   * Employer onboarding preset (issue #903): prefills duration/cancelable
-   * with editable values and moves focus to the recipient field. A preset
-   * never submits and never touches recipient, token, or amount. The
-   * nonce lets the same preset be applied again.
-   */
   presetRequest?: { nonce: number; days: string; cancelable: boolean } | null;
+  /** Show the personal template library panel above the creation form. */
+  showTemplateLibrary?: boolean;
+  /** Optional injectable template readers for testing. */
+  checkLatestVersion?: (templateId: number) => Promise<number | null>;
+  fetchApprovedTemplate?: (
+    templateId: number,
+    version: number
+  ) => Promise<ApprovedTemplateView | null>;
 }) {
   const locked = templateHandoff !== null;
   const lockedDays = templateHandoff
@@ -151,6 +166,15 @@ export default function StreamForm({
   // render is unchanged. `formError` is only for rejections no field can fix.
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<StreamFormField, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [activeTemplate, setActiveTemplate] = useState<{
+    templateId: number;
+    version: number;
+    token: string;
+  } | null>(null);
+
+  const wallet = useOptionalWallet();
+  const effectiveAddress = sender ?? wallet?.address ?? null;
+  const effectiveNetwork = wallet?.network ?? null;
 
   const { t, locale, formatToken } = useLocale();
 
@@ -357,6 +381,9 @@ export default function StreamForm({
 
     setBusy(true);
     try {
+      if (activeTemplate && effectiveAddress) {
+        recordTemplateRecent(effectiveAddress, activeTemplate, effectiveNetwork);
+      }
       if (templateHandoff && onCreateFromTemplate) {
         // Params are untrusted: re-read the pinned template immediately
         // before signing and block on any drift, a missing/deprecated
@@ -423,15 +450,113 @@ export default function StreamForm({
     }
   }
 
+  function handleSelectTemplate(selection: SelectedLibraryTemplate) {
+    setActiveTemplate({
+      templateId: selection.templateId,
+      version: selection.version,
+      token: selection.token,
+    });
+    const isNative =
+      selection.token === NATIVE_XLM || selection.token === tokenContractId(NATIVE_XLM);
+    setAsset(isNative ? "native" : "contract");
+    setArgs((prev) => {
+      const next: StreamArgs = {
+        ...prev,
+        token: isNative ? "" : selection.token,
+      };
+      if (selection.approved) {
+        const exactDays = Number(selection.approved.durationSeconds) / 86400;
+        if (Number.isFinite(exactDays) && exactDays > 0) {
+          next.days = String(exactDays);
+        }
+        next.cancelable = selection.approved.cancelable;
+        // `args.deposit` is in smallest token units (decimals: 0), matching `minDeposit`
+        next.deposit = selection.approved.minDeposit;
+      }
+      return next;
+    });
+    setFormError(null);
+  }
+
+  // Support deep-linking from `/settings` (`/?templateId=...&version=...`)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get("templateId");
+    const verParam = params.get("version");
+    if (!idParam || !verParam) return;
+    const templateId = Number(idParam);
+    const version = Number(verParam);
+    if (!Number.isInteger(templateId) || templateId < 0 || !Number.isInteger(version) || version < 1) {
+      return;
+    }
+    let active = true;
+    void fetchApprovedTemplate(templateId, version).then((approved) => {
+      if (!active || !approved) return;
+      if (effectiveAddress) {
+        recordTemplateRecent(
+          effectiveAddress,
+          { templateId: approved.id, version: approved.version, token: approved.token },
+          effectiveNetwork
+        );
+      }
+      handleSelectTemplate({
+        templateId: approved.id,
+        version: approved.version,
+        token: approved.token,
+        approved,
+      });
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchApprovedTemplate]);
+
   return (
-    <form
-      className="card"
-      onSubmit={submit}
-      aria-labelledby={`${formId}-heading`}
-      aria-describedby={formDescId}
-      noValidate
-    >
-      <h2 id={`${formId}-heading`}>{t("form.heading")}</h2>
+    <>
+      {showTemplateLibrary ? (
+        <PersonalTemplateLibrary
+          address={effectiveAddress}
+          network={effectiveNetwork}
+          onSelectTemplate={handleSelectTemplate}
+          checkLatestVersion={checkLatestVersion}
+          fetchApprovedTemplate={fetchApprovedTemplate}
+        />
+      ) : null}
+      <form
+        className="card"
+        onSubmit={submit}
+        aria-labelledby={`${formId}-heading`}
+        aria-describedby={formDescId}
+        noValidate
+      >
+        {activeTemplate ? (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h2 id={`${formId}-heading`} style={{ margin: 0 }}>{t("form.heading")}</h2>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="badge-pill" style={{ background: "var(--surface-subtle)", color: "var(--text)" }}>
+                {/* // i18n-ignore: personal template library UI labels */}
+                Template #{activeTemplate.templateId} v{activeTemplate.version}
+              </span>
+              {effectiveAddress ? (
+                <button
+                  type="button"
+                  className="page-btn"
+                  style={{ margin: 0, padding: "2px 8px", fontSize: 12 }}
+                  onClick={() =>
+                    toggleFavouriteTemplate(effectiveAddress, activeTemplate, effectiveNetwork)
+                  }
+                >
+                  {/* // i18n-ignore: personal template library UI labels */}
+                  ★ Pin / Unpin
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <h2 id={`${formId}-heading`}>{t("form.heading")}</h2>
+        )}
 
       {/* Invisible form-level description for SR context */}
       <p id={formDescId} className="sr-only">
@@ -786,6 +911,7 @@ export default function StreamForm({
         )}
         {busy ? t("form.submitting") : t("form.submit")}
       </button>
-    </form>
+      </form>
+    </>
   );
 }

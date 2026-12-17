@@ -187,6 +187,7 @@ vi.mock("@/app/actions", () => ({
   readStreamAction: vi.fn(async () => fixtures.stream),
   readAvailableAction: vi.fn(async () => "123450000"),
   readApprovedTemplateAction: vi.fn(async () => null),
+  readLatestTemplateVersionAction: vi.fn(async () => null),
   readTemplateGalleryAction: vi.fn(async () => ({ status: "unavailable", reason: "fixture", fetchedAt: new Date().toISOString() })),
   readAssetPreflightAction: vi.fn(async () => null),
   readRefundTargetAction: vi.fn(async () => null),

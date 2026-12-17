@@ -586,6 +586,7 @@ function Home() {
           templateHandoff ? `template-${searchParams.toString()}` : "manual"
         }
         sender={address}
+        showTemplateLibrary
         presetRequest={presetRequest}
         templateHandoff={templateHandoff}
         onCreateFromTemplate={async (args) => {

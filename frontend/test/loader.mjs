@@ -23,6 +23,14 @@ export async function resolve(specifier, context, nextResolve) {
     return nextResolve(pathToFileURL(path.join(FRONTEND_ROOT, "test/mocks/navigation.ts")).href, context);
   }
 
+  if (specifier === "next/server") {
+    return nextResolve(pathToFileURL(path.join(FRONTEND_ROOT, "node_modules/next/server.js")).href, context);
+  }
+
+  if (specifier === "server-only") {
+    return nextResolve(pathToFileURL(path.join(FRONTEND_ROOT, "test/mocks/server-only.ts")).href, context);
+  }
+
   if (specifier === "@stellar/freighter-api") {
     return nextResolve(pathToFileURL(path.join(FRONTEND_ROOT, "test/mocks/freighter.ts")).href, context);
   }
