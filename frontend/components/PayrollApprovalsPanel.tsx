@@ -41,6 +41,8 @@ export interface PayrollRunView {
   auditLog: PayrollAuditEntry[];
   /** Previous revision, when the run was edited, for the diff view. */
   previousRun?: PayrollRun;
+  /** Set once released; the run is consumed and cannot release again. */
+  executedAt?: number;
 }
 
 export interface PayrollApprovalsPanelProps {
@@ -90,14 +92,15 @@ export default function PayrollApprovalsPanel({
     () =>
       runs.map((view) => ({
         view,
-        evaluation: evaluateRun(policy, view.run, view.approvals, now),
-        gate: canExecute(policy, view.run, view.approvals, now),
+        evaluation: evaluateRun(policy, view.run, view.approvals, now, network),
+        gate: canExecute(policy, view.run, view.approvals, now, network),
       })),
-    [policy, runs, now],
+    [policy, runs, now, network],
   );
 
   const awaitingMe = evaluated.filter(
-    ({ evaluation }) =>
+    ({ view, evaluation }) =>
+      view.executedAt === undefined &&
       currentAddress !== null &&
       evaluation.status === "pending" &&
       evaluation.eligibleApprovers.includes(currentAddress),
@@ -162,6 +165,7 @@ export default function PayrollApprovalsPanel({
       view.approvals,
       view.auditLog,
       now,
+      network,
     );
     if (onExportReport) {
       onExportReport(view.run.id, reportJson);
@@ -180,6 +184,7 @@ export default function PayrollApprovalsPanel({
     const { view, evaluation, gate } = entry;
     const { run } = view;
     const mine =
+      view.executedAt === undefined &&
       currentAddress !== null &&
       evaluation.status === "pending" &&
       evaluation.eligibleApprovers.includes(currentAddress);
@@ -222,8 +227,18 @@ export default function PayrollApprovalsPanel({
           {evaluation.runHash.slice(0, 12)}…
         </p>
         <p aria-live="polite" style={{ margin: "8px 0" }}>
-          <strong>{evaluation.status.replace("_", " ")}</strong> —{" "}
-          {gate.message}
+          {view.executedAt !== undefined ? (
+            <>
+              <strong>executed</strong> — this run instance is consumed
+              and cannot be released again; an identical future payroll
+              needs a fresh approval request.
+            </>
+          ) : (
+            <>
+              <strong>{evaluation.status.replace("_", " ")}</strong> —{" "}
+              {gate.message}
+            </>
+          )}
         </p>
 
         {evaluation.countedApprovals.length > 0 && (

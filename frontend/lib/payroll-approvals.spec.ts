@@ -577,6 +577,46 @@ describe("attestation", () => {
         network: "Public Global Stellar Network ; September 2015",
       }).valid,
     ).toBe(false);
+    // Expected-network pinning: a genuine testnet approval must not
+    // count in mainnet evaluation, and vice versa.
+    const pinned = verifyApprovalAttestation(
+      run,
+      approval,
+      "Public Global Stellar Network ; September 2015",
+    );
+    expect(pinned.valid).toBe(false);
+    if (!pinned.valid) expect(pinned.reason).toBe("wrong_network");
+    expect(verifyApprovalAttestation(run, approval, NETWORK).valid).toBe(true);
+    const policy = makePolicy({ requiredApprovals: 1 });
+    const mainnetEval = evaluateRun(
+      policy,
+      run,
+      [approval],
+      NOW,
+      "Public Global Stellar Network ; September 2015",
+    );
+    expect(mainnetEval.status).toBe("pending");
+    expect(mainnetEval.invalidApprovals[0].reason).toBe("wrong_network");
+    expect(
+      canExecute(
+        policy,
+        run,
+        [approval],
+        NOW,
+        "Public Global Stellar Network ; September 2015",
+      ).allowed,
+    ).toBe(false);
+    expect(canExecute(policy, run, [approval], NOW, NETWORK).allowed).toBe(
+      true,
+    );
+    // Run hash binds instance id and cancelable: identical content as a
+    // new instance, or with cancelable flipped, is different content.
+    expect(hashPayrollRun({ ...run, instanceId: "a" })).not.toBe(
+      hashPayrollRun({ ...run, instanceId: "b" }),
+    );
+    expect(hashPayrollRun({ ...run, cancelable: true })).not.toBe(
+      hashPayrollRun({ ...run, cancelable: false }),
+    );
     // A bare-digest signature (pre-SEP-53 behaviour) must not verify.
     const bareDigest = Buffer.from(
       CHECKER_A.sign(new Uint8Array(32)),

@@ -19,12 +19,18 @@ and [`frontend/components/PayrollApprovalsPanel.tsx`](../frontend/components/Pay
 **Wired into the real app:** the payroll batch form
 (`BatchStreamForm`, home page) mounts the approvals section and its
 release action consults `payrollReleaseGate` against persisted state
-before submitting — no policy, an invalid policy, no approval request
-for the exact batch content, or quorum not reached all block release.
-Policy, runs, approvals and the audit log persist in localStorage
-(network-scoped); checkers connect their own wallet in the same
-browser to decide. Moving state server-side so checkers can decide
-from their own machines is future work.
+before submitting. Policies are scoped **per maker address** and
+maker-checker is opt-in per maker: a maker with no configured policy
+is not blocked (unrelated batch creation keeps working), while a
+maker with a policy fails closed above their threshold — invalid
+policy, no approval request for the exact batch content (including
+`cancelable`), only an already-executed matching run, or quorum not
+reached on the app network all block release. Policies, runs,
+approvals and the audit log persist in localStorage (network-scoped);
+checkers connect their own wallet in the same browser to decide.
+Moving state server-side so checkers can decide from their own
+machines — and so policy opt-out/deletion cannot bypass the gate,
+which the client-side model inherently allows — is future work.
 
 - [1. Trust model — read this first](#1-trust-model--read-this-first)
 - [2. Policy model](#2-policy-model)
@@ -49,9 +55,17 @@ replacing either.
 What this layer does guarantee, for runs released through it:
 
 - an approval attests the **exact** run content — line items (order
-  included), asset, maker, revision — via a SHA-256 content hash signed
-  by the approver's Stellar key. Editing any line item changes the hash
-  and invalidates every prior approval;
+  included), asset, maker, revision, the `cancelable` flag, and a
+  per-release run-instance id — via a SHA-256 content hash signed by
+  the approver's Stellar key. Editing any line item or flipping
+  `cancelable` changes the hash and invalidates every prior approval;
+- a run instance is **consumed on execution**: the same approved batch
+  cannot be released twice within the approval TTL, and an identical
+  future payroll is a fresh run instance needing its own quorum —
+  prior approvals cannot replay;
+- approvals are **pinned to the app network passphrase** in evaluation
+  (`expectedNetwork`): a testnet approval never counts on mainnet or
+  vice versa;
 - the maker cannot approve their own run (unless a policy explicitly
   opts out), and execution stays blocked until the configured quorum of
   distinct, currently-authorised approvers has approved;
@@ -190,8 +204,12 @@ removed approvers, concurrent duplicate seats, attestation verification
 (including tampered and contract-approver cases), diffs, inbox,
 notification routing, report export (with signatures), Freighter-style
 SEP-53 signatures, future/backdated decision rejection, and
-`requiredApprovals: 0` fail-safe. The store suite covers the release
-gate end to end (no policy → no request → pending → approved →
-edited-batch re-block) and persistence round-trips. The panel suite covers the
+`requiredApprovals: 0` fail-safe, expected-network pinning, and
+instance/`cancelable` hash binding. The store suite covers the release
+gate end to end (per-maker opt-in → no request → pending → approved →
+edited/`cancelable`-flipped re-block → executed-run consumption →
+identical future payroll needing fresh approval, cross-network
+rejection) and persistence round-trips including legacy unscoped-policy
+migration. The panel suite covers the
 inbox/blocked messaging, maker exclusion, attestation signing hand-off,
 error surfacing, and report export.

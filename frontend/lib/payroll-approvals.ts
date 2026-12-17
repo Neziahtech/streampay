@@ -83,6 +83,20 @@ export interface PayrollRun {
    * rejected run is resubmitted with identical line items.
    */
   revision: number;
+  /**
+   * Per-release nonce distinguishing otherwise identical runs. Bound into
+   * the content hash, so approvals for one payroll instance can never be
+   * replayed for an identical future payroll: each release needs its own
+   * run instance and its own quorum. Absent only on runs persisted before
+   * instance ids existed.
+   */
+  instanceId?: string;
+  /**
+   * Whether recipients may cancel the released streams. Part of the
+   * approved content: flipping it after quorum changes the hash and
+   * invalidates prior approvals. Absent only on legacy persisted runs.
+   */
+  cancelable?: boolean;
   note?: string;
 }
 
@@ -155,7 +169,8 @@ export type ApprovalInvalidReason =
   | "missing_attestation"
   | "bad_attestation"
   | "decision_time_out_of_window"
-  | "contract_approver";
+  | "contract_approver"
+  | "wrong_network";
 
 export interface InvalidApproval {
   approval: PayrollApproval;
@@ -191,6 +206,7 @@ export type ApprovalErrorCode =
   | "contract_approver"
   | "bad_attestation"
   | "decision_time_out_of_window"
+  | "wrong_network"
   | "not_approved";
 
 export type ApprovalResult<T> =
@@ -263,6 +279,8 @@ export function canonicalRunPayload(run: PayrollRun): Record<string, unknown> {
     domain: PAYROLL_APPROVAL_DOMAIN,
     runId: run.id,
     revision: run.revision,
+    ...(run.instanceId !== undefined ? { instanceId: run.instanceId } : {}),
+    ...(run.cancelable !== undefined ? { cancelable: run.cancelable } : {}),
     maker: run.maker,
     asset: run.asset,
     lineItems: run.lineItems.map((item) => ({
@@ -475,7 +493,15 @@ export type AttestationCheck =
 export function verifyApprovalAttestation(
   run: PayrollRun,
   approval: PayrollApproval,
+  expectedNetwork?: string,
 ): AttestationCheck {
+  if (expectedNetwork !== undefined && approval.network !== expectedNetwork) {
+    return {
+      valid: false,
+      reason: "wrong_network",
+      message: `Approval was signed for network "${approval.network}", not the expected "${expectedNetwork}"; cross-network approvals never count.`,
+    };
+  }
   if (StrKey.isValidContract(approval.approver)) {
     return {
       valid: false,
@@ -546,6 +572,7 @@ export function evaluateRun(
   run: PayrollRun,
   approvals: PayrollApproval[],
   now: number,
+  expectedNetwork?: string,
 ): RunEvaluation {
   const runHash = hashPayrollRun(run);
   const totalAmount = totalRunAmount(run);
@@ -610,7 +637,7 @@ export function evaluateRun(
       reject("duplicate");
       continue;
     }
-    const attestation = verifyApprovalAttestation(run, approval);
+    const attestation = verifyApprovalAttestation(run, approval, expectedNetwork);
     if (!attestation.valid) {
       reject(attestation.reason);
       continue;
@@ -663,6 +690,7 @@ export function canExecute(
   run: PayrollRun,
   approvals: PayrollApproval[],
   now: number,
+  expectedNetwork?: string,
 ): { allowed: boolean; message: string } {
   // Fail safe: a malformed policy/run never unlocks execution. In
   // particular requiredApprovals: 0 must not read as "approved".
@@ -676,7 +704,7 @@ export function canExecute(
       message: `Approval policy/run is invalid, execution blocked: ${problems.join(" ")}`,
     };
   }
-  const evaluation = evaluateRun(policy, run, approvals, now);
+  const evaluation = evaluateRun(policy, run, approvals, now, expectedNetwork);
   switch (evaluation.status) {
     case "not_required":
       return {
@@ -763,6 +791,7 @@ export function recordDecision(
   approvals: PayrollApproval[],
   input: RecordDecisionInput,
   now: number,
+  expectedNetwork?: string,
 ): ApprovalResult<{
   approvals: PayrollApproval[];
   approval: PayrollApproval;
@@ -783,7 +812,13 @@ export function recordDecision(
       "This run is at or below the approval threshold and needs no checker decision.",
     );
   }
-  const before = evaluateRun(policy, run, approvals, now);
+  if (expectedNetwork !== undefined && input.network !== expectedNetwork) {
+    return fail(
+      "wrong_network",
+      `Decision was signed for network "${input.network}", not the expected "${expectedNetwork}"; cross-network approvals never count.`,
+    );
+  }
+  const before = evaluateRun(policy, run, approvals, now, expectedNetwork);
   if (before.status !== "pending") {
     return fail(
       "already_decided",
@@ -837,12 +872,12 @@ export function recordDecision(
     decidedAt: input.decidedAt,
     ...(seat !== input.approver ? { onBehalfOf: seat } : {}),
   };
-  const attestation = verifyApprovalAttestation(run, approval);
+  const attestation = verifyApprovalAttestation(run, approval, expectedNetwork);
   if (!attestation.valid) {
     return fail("bad_attestation", attestation.message);
   }
   const next = [...approvals, approval];
-  const evaluation = evaluateRun(policy, run, next, now);
+  const evaluation = evaluateRun(policy, run, next, now, expectedNetwork);
   const counted =
     evaluation.countedApprovals.includes(approval) ||
     evaluation.rejectedBy === approval;
@@ -1035,12 +1070,13 @@ export function approverInbox(
   runs: { run: PayrollRun; approvals: PayrollApproval[] }[],
   address: string,
   now: number,
+  expectedNetwork?: string,
 ): InboxRun[] {
   return runs
     .map(({ run, approvals }) => ({
       run,
       approvals,
-      evaluation: evaluateRun(policy, run, approvals, now),
+      evaluation: evaluateRun(policy, run, approvals, now, expectedNetwork),
     }))
     .filter(
       ({ evaluation }) =>
@@ -1103,8 +1139,9 @@ export function buildRunReport(
   approvals: PayrollApproval[],
   auditLog: PayrollAuditEntry[],
   now: number,
+  expectedNetwork?: string,
 ): Record<string, unknown> {
-  const evaluation = evaluateRun(policy, run, approvals, now);
+  const evaluation = evaluateRun(policy, run, approvals, now, expectedNetwork);
   return {
     domain: PAYROLL_APPROVAL_DOMAIN,
     exportedAt: now,
@@ -1115,6 +1152,8 @@ export function buildRunReport(
       maker: run.maker,
       asset: run.asset,
       revision: run.revision,
+      ...(run.instanceId !== undefined ? { instanceId: run.instanceId } : {}),
+      ...(run.cancelable !== undefined ? { cancelable: run.cancelable } : {}),
       createdAt: run.createdAt,
       ...(run.note ? { note: run.note } : {}),
       totalAmount: evaluation.totalAmount.toString(),
@@ -1172,9 +1211,10 @@ export function serializeRunReport(
   approvals: PayrollApproval[],
   auditLog: PayrollAuditEntry[],
   now: number,
+  expectedNetwork?: string,
 ): string {
   return JSON.stringify(
-    buildRunReport(policy, run, approvals, auditLog, now),
+    buildRunReport(policy, run, approvals, auditLog, now, expectedNetwork),
     null,
     2,
   );

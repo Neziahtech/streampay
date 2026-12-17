@@ -128,6 +128,7 @@ export default function BatchStreamForm({
         maker: makerAddress,
         token: token.trim(),
         entries,
+        cancelable,
         now: Math.floor(Date.now() / 1000),
       });
       if (!gate.allowed) {
@@ -361,6 +362,7 @@ export default function BatchStreamForm({
               return null;
             }
           })()}
+          cancelable={cancelable}
         />
       )}
 

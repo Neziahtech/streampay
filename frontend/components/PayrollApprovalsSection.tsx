@@ -18,8 +18,10 @@ import {
   batchToPayrollRun,
   loadPayrollApprovalState,
   payrollReleaseGate,
+  policyForMaker,
   requestPayrollApproval,
   savePayrollApprovalState,
+  setPolicyForMaker,
   type PayrollApprovalState,
 } from "@/lib/payroll-approval-store";
 import PayrollApprovalsPanel from "@/components/PayrollApprovalsPanel";
@@ -69,15 +71,18 @@ export default function PayrollApprovalsSection({
   makerAddress,
   token,
   entries,
+  cancelable,
 }: {
   /** Connected wallet address (maker, or a checker deciding). */
   makerAddress: string;
   token: string;
   /** Parsed batch rows from the form, or null while invalid/incomplete. */
   entries: BatchStreamEntry[] | null;
+  /** Form's cancelable flag; part of the approved batch content. */
+  cancelable: boolean;
 }) {
   const [state, setState] = useState<PayrollApprovalState>({
-    policy: null,
+    policies: {},
     runs: [],
   });
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -94,19 +99,22 @@ export default function PayrollApprovalsSection({
     const timer = window.setTimeout(() => {
       const loaded = loadPayrollApprovalState();
       setState(loaded);
-      if (loaded.policy) {
-        setApproversText(loaded.policy.approvers.join("\n"));
-        setRequiredText(String(loaded.policy.requiredApprovals));
-        setThresholdText(loaded.policy.thresholdAmount.toString());
+      // Pre-fill from this maker's policy, or from a legacy unscoped
+      // policy (which gates nobody until re-saved under this maker).
+      const existing = policyForMaker(loaded, makerAddress) ?? loaded.unscopedPolicy;
+      if (existing) {
+        setApproversText(existing.approvers.join("\n"));
+        setRequiredText(String(existing.requiredApprovals));
+        setThresholdText(existing.thresholdAmount.toString());
         setTtlDaysText(
           String(
-            Math.max(1, Math.round(loaded.policy.approvalTtlSeconds / 86400)),
+            Math.max(1, Math.round(existing.approvalTtlSeconds / 86400)),
           ),
         );
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [makerAddress]);
 
   function persist(next: PayrollApprovalState) {
     setState(next);
@@ -137,15 +145,17 @@ export default function PayrollApprovalsSection({
       setMessage(problems.join(" "));
       return;
     }
-    persist({ ...state, policy });
+    persist(setPolicyForMaker(state, makerAddress, policy));
     setMessage(
-      "Approval policy saved. Batches above the threshold now need checker quorum before release.",
+      "Approval policy saved for this maker. Batches above the threshold now need checker quorum before release.",
     );
   }
 
+  const makerPolicy = policyForMaker(state, makerAddress);
+
   function requestApproval() {
-    if (!state.policy) {
-      setMessage("Save an approval policy first.");
+    if (!makerPolicy) {
+      setMessage("Save an approval policy for this maker first.");
       return;
     }
     if (!entries || !token.trim()) {
@@ -157,13 +167,14 @@ export default function PayrollApprovalsSection({
       maker: makerAddress,
       token: token.trim(),
       entries,
+      cancelable,
       now: at,
     });
     const result = requestPayrollApproval(state, run, at);
     persist(result.state);
     const intents = approvalNotificationIntents({
       kind: "approval_requested",
-      policy: state.policy,
+      policy: makerPolicy,
       run: result.run,
       actor: makerAddress,
       now: at,
@@ -189,6 +200,8 @@ export default function PayrollApprovalsSection({
           maker: makerAddress,
           token: token.trim(),
           entries,
+          cancelable,
+          network: NETWORK_PASSPHRASE,
           now,
         })
       : null;
@@ -208,8 +221,8 @@ export default function PayrollApprovalsSection({
       <p className="muted">
         Separation of duties for payroll release: batches above the
         threshold stay blocked until the required checker approvals are
-        recorded. Policy, approvals and the audit log are saved in this
-        browser.
+        recorded. Policies are scoped per maker address; policy,
+        approvals and the audit log are saved in this browser.
       </p>
 
       <label htmlFor={`${baseId}-approvers`}>
@@ -279,17 +292,24 @@ export default function PayrollApprovalsSection({
         </p>
       )}
 
-      {state.policy && (
-        <PayrollApprovalsPanel
-          policy={state.policy}
-          runs={state.runs}
-          currentAddress={makerAddress}
-          now={now}
-          network={NETWORK_PASSPHRASE}
-          signAttestation={signWithFreighter}
-          onDecision={onDecision}
-        />
-      )}
+      {Object.entries(state.policies)
+        .filter(
+          ([maker]) =>
+            maker === makerAddress ||
+            state.runs.some((view) => view.run.maker === maker),
+        )
+        .map(([maker, policy]) => (
+          <PayrollApprovalsPanel
+            key={maker}
+            policy={policy}
+            runs={state.runs.filter((view) => view.run.maker === maker)}
+            currentAddress={makerAddress}
+            now={now}
+            network={NETWORK_PASSPHRASE}
+            signAttestation={signWithFreighter}
+            onDecision={onDecision}
+          />
+        ))}
     </section>
   );
 }
