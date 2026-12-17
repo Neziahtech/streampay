@@ -12,6 +12,7 @@ import { useWallet } from "@/lib/wallet-context";
 import { useT } from "@/lib/i18n/provider";
 import WalletButton from "@/components/WalletButton";
 import EmptyState from "@/components/EmptyState";
+import DustSweepPanel from "@/components/DustSweepPanel";
 
 const StreamForm = lazy(() => import("@/components/StreamForm"));
 const StreamList = lazy(() => import("@/components/StreamList"));
@@ -260,6 +261,21 @@ export default function Dashboard() {
         </Suspense>
         )}
       </section>
+
+      <DustSweepPanel
+        streams={streams}
+        address={address}
+        onClaimAsset={async (token, id) => {
+          try {
+            const { withdrawMaxFromStream } = await import("@/lib/stellar");
+            const paid = await withdrawMaxFromStream(address!, id, signTransaction);
+            setStatus(`Claimed ${paid} units from stream #${id}.`);
+            await refresh(id);
+          } catch (e) {
+            setError(describeError(e));
+          }
+        }}
+      />
     </main>
   );
 }
