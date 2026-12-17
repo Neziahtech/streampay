@@ -243,9 +243,13 @@ Returns the latest indexed projection, or `404` if not found:
 
 Signed, hash-chained export of governance (policy/template/oracle) and
 stream lifecycle events for offline auditor verification. Pages resume via
-the manifest's `nextCursor`; coverage gaps are explicit warnings inside the
-signed manifest. Verify a bundle with `npm run audit:verify -- bundle.json
---pubkey G...`. Full design, trust model and key management:
+the manifest's HMAC-signed `nextCursor` (altered cursors are refused);
+coverage gaps — including ranges predating governance ingestion — are
+explicit warnings inside the signed manifest. No login of its own, like the
+other read surfaces; per-client rate limit defaults to 30/minute
+(`AUDIT_EXPORT_RATE_LIMIT_PER_MINUTE`). Verify a bundle with
+`npm run audit:verify -- bundle.json --pubkey G...` (`--pubkey` is
+required). Full design, trust model and key management:
 [docs/AUDIT_EXPORT.md](../docs/AUDIT_EXPORT.md).
 
 ### Streams by Address

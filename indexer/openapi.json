@@ -569,7 +569,7 @@
           { "name": "fromLedger", "in": "query", "required": false, "description": "First ledger of the range (default: certified history start).", "schema": { "type": "integer", "minimum": 0 } },
           { "name": "toLedger", "in": "query", "required": false, "description": "Last ledger of the range (default: indexed-through ledger).", "schema": { "type": "integer", "minimum": 0 } },
           { "name": "limit", "in": "query", "required": false, "description": "Records per page.", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1000 } },
-          { "name": "cursor", "in": "query", "required": false, "description": "Opaque nextCursor from the previous page's manifest; resumes the hash chain.", "schema": { "type": "string" } },
+          { "name": "cursor", "in": "query", "required": false, "description": "HMAC-signed nextCursor from the previous page's manifest; resumes the hash chain. Altered cursors are refused.", "schema": { "type": "string" } },
           { "name": "format", "in": "query", "required": false, "description": "json bundle, csv records, or manifest only.", "schema": { "type": "string", "enum": ["json", "csv", "manifest"], "default": "json" } }
         ],
         "responses": {
@@ -582,6 +582,7 @@
             }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "description": "Per-client export rate limit exceeded; see Retry-After." },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
@@ -1212,7 +1213,7 @@
         "type": "object",
         "additionalProperties": false,
         "description": "Signed manifest of one audit export page (#803). The Ed25519 signature covers the domain-separated hash of every field except signerPublicKey/signature.",
-        "required": ["schema", "exportedAt", "networkPassphrase", "contractIds", "range", "ordering", "counts", "firstSeq", "prevChainHead", "chainHead", "complete", "nextCursor", "coverage", "signerPublicKey", "signature"],
+        "required": ["schema", "exportedAt", "networkPassphrase", "contractIds", "range", "ordering", "counts", "firstSeq", "prevChainHead", "chainHead", "complete", "finalPage", "nextCursor", "coverage", "signerPublicKey", "signature"],
         "properties": {
           "schema": { "type": "string", "const": "streampay.audit-export/v1" },
           "exportedAt": { "type": "string" },
@@ -1243,16 +1244,18 @@
           "firstSeq": { "type": "integer" },
           "prevChainHead": { "type": "string" },
           "chainHead": { "type": "string" },
-          "complete": { "type": "boolean" },
+          "complete": { "type": "boolean", "description": "True only when this bundle alone is the whole range (starts at seq 0 and reaches the end)." },
+          "finalPage": { "type": "boolean", "description": "True when this page reaches the end of the range." },
           "nextCursor": { "type": ["string", "null"] },
           "coverage": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["journalFloorLedger", "completeHistoryStartLedger", "indexedThroughLedger", "warnings"],
+            "required": ["journalFloorLedger", "completeHistoryStartLedger", "indexedThroughLedger", "governanceIngestionStartLedger", "warnings"],
             "properties": {
               "journalFloorLedger": { "type": ["integer", "null"] },
               "completeHistoryStartLedger": { "type": ["integer", "null"] },
               "indexedThroughLedger": { "type": ["integer", "null"] },
+              "governanceIngestionStartLedger": { "type": ["integer", "null"], "description": "First ledger from which governance events were journalled; earlier ranges warn governance may be missing." },
               "warnings": { "type": "array", "items": { "type": "string" } }
             }
           },

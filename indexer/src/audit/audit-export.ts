@@ -31,13 +31,15 @@
  * and similar keys are stripped recursively before hashing, so the exported
  * record is exactly the record the chain commits to.
  */
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Keypair } from "@stellar/stellar-sdk";
 
 export const AUDIT_SCHEMA = "streampay.audit-export/v1";
 export const AUDIT_RECORD_PREFIX = "STREAMPAY_AUDIT_RECORD_V1\0";
 export const AUDIT_MANIFEST_PREFIX = "STREAMPAY_AUDIT_MANIFEST_V1\0";
 export const AUDIT_GENESIS_PREFIX = "STREAMPAY_AUDIT_GENESIS_V1\0";
+export const AUDIT_CURSOR_PREFIX = "STREAMPAY_AUDIT_CURSOR_V1\0";
+const AUDIT_CURSOR_KEY_PREFIX = "STREAMPAY_AUDIT_CURSOR_KEY_V1\0";
 
 /** Hash every chain starts from; the first record's `prevHash`. */
 export const AUDIT_GENESIS_HASH = createHash("sha256").update(AUDIT_GENESIS_PREFIX).digest("hex");
@@ -122,6 +124,13 @@ export interface AuditCoverage {
   completeHistoryStartLedger: number | null;
   /** Highest ledger the ingester reports having processed, if known. */
   indexedThroughLedger: number | null;
+  /**
+   * First ledger from which governance/policy/template/oracle events were
+   * actually journalled. Before #803 the ingester never subscribed to them,
+   * so ranges starting before this ledger may silently lack governance
+   * records unless the manifest warns. Null when never recorded.
+   */
+  governanceIngestionStartLedger: number | null;
   /** Explicit coverage warnings; empty means none were detected. */
   warnings: string[];
 }
@@ -151,8 +160,14 @@ export interface AuditManifest {
   prevChainHead: string;
   /** Hash of the last record in this page; genesis when the page is empty. */
   chainHead: string;
-  /** True when this page reaches the end of the range. */
+  /**
+   * True only when this bundle alone is the whole range: it starts at the
+   * first record (seq 0, genesis prevHash) and reaches the end. A later
+   * page is never "complete" on its own, however it ends.
+   */
   complete: boolean;
+  /** True when this page reaches the end of the range (no next page). */
+  finalPage: boolean;
   /** Opaque cursor for the next page, or null when complete. */
   nextCursor: string | null;
   coverage: AuditCoverage;
@@ -176,25 +191,58 @@ export interface AuditCursor {
   prevHash: string;
 }
 
-export function encodeAuditCursor(cursor: AuditCursor): string {
-  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+/**
+ * Cursor HMAC key, derived from the operator signing secret under its own
+ * domain separator so cursor authentication never reuses the manifest
+ * signing key directly. Rotating the audit signer invalidates outstanding
+ * cursors; clients restart pagination from the first page.
+ */
+function auditCursorKey(signer: Keypair): Buffer {
+  return createHmac("sha256", signer.rawSecretKey()).update(AUDIT_CURSOR_KEY_PREFIX).digest();
 }
 
-export function decodeAuditCursor(raw: string): AuditCursor {
+function auditCursorMac(cursor: AuditCursor, signer: Keypair): Buffer {
+  return createHmac("sha256", auditCursorKey(signer))
+    .update(AUDIT_CURSOR_PREFIX)
+    .update(canonicalJson(cursor))
+    .digest();
+}
+
+/**
+ * Encode a resumption cursor as `base64url(payload).base64url(hmac)`. The
+ * cursor carries chain state (seq, prevHash, position), so an unsigned one
+ * would let a client skip records and still receive a signed manifest
+ * claiming the export is complete; the server only honours cursors it
+ * issued itself.
+ */
+export function encodeAuditCursor(cursor: AuditCursor, signer: Keypair): string {
+  const payload = Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+  return `${payload}.${auditCursorMac(cursor, signer).toString("base64url")}`;
+}
+
+export function decodeAuditCursor(raw: string, signer: Keypair): AuditCursor {
+  const invalid = (): Error => new Error("cursor is not a valid audit export cursor");
+  const parts = raw.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) throw invalid();
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    parsed = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
   } catch {
-    throw new Error("cursor is not a valid audit export cursor");
+    throw invalid();
   }
   const c = parsed as Partial<AuditCursor>;
   if (
     !Number.isInteger(c.fromLedger) || !Number.isInteger(c.toLedger) ||
     !Number.isInteger(c.afterLedger) || typeof c.afterId !== "string" ||
-    !Number.isInteger(c.seq) || typeof c.prevHash !== "string" ||
+    !Number.isInteger(c.seq) || (c.seq as number) < 0 || typeof c.prevHash !== "string" ||
     !/^[0-9a-f]{64}$/.test(c.prevHash)
   ) {
-    throw new Error("cursor is not a valid audit export cursor");
+    throw invalid();
+  }
+  const presented = Buffer.from(parts[1], "base64url");
+  const expected = auditCursorMac(c as AuditCursor, signer);
+  if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) {
+    throw new Error("cursor signature does not verify: the cursor was altered or issued by a different signer");
   }
   return c as AuditCursor;
 }
@@ -223,32 +271,59 @@ export function canonicalJson(value: unknown): string {
   throw new Error(`cannot canonicalize ${typeof value}`);
 }
 
-/** Payload keys that are telemetry/PII, never onchain data (docs/PRIVACY.md). */
+/**
+ * Payload keys that are telemetry/PII, never onchain data (docs/PRIVACY.md),
+ * compared after normalising case and separators away — `email_address`,
+ * `emailAddress` and `EMAIL-ADDRESS` are the same key for this purpose.
+ * Bare `address` is deliberately absent: onchain addresses are the point of
+ * the export.
+ */
 const REDACTED_KEYS = new Set([
-  "trace_id", "traceid", "span_id", "spanid", "parent_span_id",
-  "ip", "ip_address", "remote_address", "email", "user_agent", "useragent",
-  "telegram_id", "chat_id", "session_id", "request_id", "api_key", "authorization",
+  "traceid", "spanid", "parentspanid",
+  "ip", "ipaddress", "ipv4", "ipv4address", "ipv6", "ipv6address",
+  "remoteaddress", "remoteaddr", "clientip", "clientaddress",
+  "xforwardedfor", "forwardedfor", "forwarded",
+  "email", "emailaddress", "useremail", "contactemail",
+  "useragent", "telegramid", "chatid", "sessionid", "requestid",
+  "apikey", "authorization", "phone", "phonenumber",
 ]);
+
+function isRedactedKey(key: string): boolean {
+  const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (REDACTED_KEYS.has(normalized)) return true;
+  // Variants the set cannot enumerate: anything email-shaped, and ip as a
+  // whole word segment (sender_ip, ip_addr, clientIp) without touching
+  // unrelated keys that merely contain the letters.
+  if (normalized.includes("email")) return true;
+  return /(^|[^a-z])ip([^a-z]|$)/.test(key.toLowerCase()) || normalized.endsWith("ipaddress");
+}
 
 const EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IPV4_VALUE = /^\d{1,3}(\.\d{1,3}){3}$/;
+// Full and compressed IPv6, including IPv4-mapped tails and zone ids. A
+// Stellar address or tx hash never contains a colon, so this cannot eat
+// onchain identifiers.
+const IPV6_VALUE =
+  /^(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$|^(?:[0-9a-f]{1,4}:){1,7}:$|^(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}$|^(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}$|^(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}$|^(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}$|^[0-9a-f]{1,4}:(?:(?::[0-9a-f]{1,4}){1,5})$|^:(?:(?::[0-9a-f]{1,4}){1,7}|:)$|^fe80:(?::[0-9a-f]{0,4}){0,4}%[0-9a-z]+$|^::(?:ffff(?::0{1,4})?:)?(?:\d{1,3}\.){3}\d{1,3}$|^(?:[0-9a-f]{1,4}:){1,4}:(?:\d{1,3}\.){3}\d{1,3}$/i;
 
 /**
  * Strip telemetry/PII from an event payload before it is hashed or exported.
  * Public onchain identifiers pass through untouched; a value that is itself
- * an email or IPv4 address is dropped whatever key it rode in under.
+ * an email or IP address (v4 or v6) is dropped whatever key it rode in under.
  */
 export function redactAuditData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactAuditData);
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-      if (REDACTED_KEYS.has(key.toLowerCase())) continue;
+      if (isRedactedKey(key)) continue;
       out[key] = redactAuditData(v);
     }
     return out;
   }
-  if (typeof value === "string" && (EMAIL_VALUE.test(value) || IPV4_VALUE.test(value))) return null;
+  if (typeof value === "string" && (EMAIL_VALUE.test(value) || IPV4_VALUE.test(value) || IPV6_VALUE.test(value))) {
+    return null;
+  }
   return value;
 }
 
@@ -363,6 +438,16 @@ export function buildAuditBundle(options: BuildAuditBundleOptions): AuditBundle 
       `coverage gap: range ends at ledger ${toLedger}, past the indexer's indexed-through ledger ${indexedThroughLedger}; events in [${indexedThroughLedger + 1}, ${toLedger}] are not yet indexed`,
     );
   }
+  const governanceStart = options.coverage.governanceIngestionStartLedger;
+  if (governanceStart === null || governanceStart === undefined) {
+    warnings.push(
+      "governance coverage unverified: no governance-ingestion start ledger is recorded, and governance/policy/template/oracle events were not journalled before the indexer subscribed to them; they may be missing from this range",
+    );
+  } else if (fromLedger < governanceStart) {
+    warnings.push(
+      `governance coverage gap: range starts at ledger ${fromLedger}, before governance ingestion began at ledger ${governanceStart}; governance/policy/template/oracle events in [${fromLedger}, ${governanceStart - 1}] were not journalled and may be missing`,
+    );
+  }
   const missingContractId = records.filter((r) => r.contractId === null).length;
   if (missingContractId > 0) {
     warnings.push(
@@ -374,7 +459,11 @@ export function buildAuditBundle(options: BuildAuditBundleOptions): AuditBundle 
   }
 
   const last = records[records.length - 1];
-  const complete = !options.hasMore;
+  const finalPage = !options.hasMore;
+  // "Complete" is a claim about the whole range, so only a bundle that
+  // starts at the first record can make it; a resumed final page reaches
+  // the end without proving nothing before it was skipped.
+  const complete = finalPage && firstSeq === 0;
   const unsignedManifest: Omit<AuditManifest, "signature" | "signerPublicKey"> = {
     schema: AUDIT_SCHEMA,
     exportedAt: options.exportedAt ?? new Date().toISOString(),
@@ -393,17 +482,21 @@ export function buildAuditBundle(options: BuildAuditBundleOptions): AuditBundle 
     prevChainHead,
     chainHead: last?.hash ?? prevChainHead,
     complete,
+    finalPage,
     nextCursor:
-      complete || !last
+      finalPage || !last
         ? null
-        : encodeAuditCursor({
-            fromLedger,
-            toLedger,
-            afterLedger: last.ledger,
-            afterId: last.id,
-            seq: last.seq + 1,
-            prevHash: last.hash,
-          }),
+        : encodeAuditCursor(
+            {
+              fromLedger,
+              toLedger,
+              afterLedger: last.ledger,
+              afterId: last.id,
+              seq: last.seq + 1,
+              prevHash: last.hash,
+            },
+            options.signer,
+          ),
     coverage: { ...options.coverage, warnings },
   };
   const signature = options.signer.sign(auditManifestDigest(unsignedManifest));
@@ -438,12 +531,32 @@ export function verifyAuditBundle(
   options: { pinnedPublicKey?: string } = {},
 ): AuditVerification {
   const errors: string[] = [];
-  const { manifest, records } = bundle;
-  if (!manifest || manifest.schema !== AUDIT_SCHEMA) {
+  const { manifest, records } = bundle ?? ({} as AuditBundle);
+  if (!manifest || typeof manifest !== "object" || manifest.schema !== AUDIT_SCHEMA) {
     return { ok: false, errors: [`manifest schema is not ${AUDIT_SCHEMA}`], warnings: [], recordCount: 0, chainHead: null };
   }
   if (!Array.isArray(records)) {
     return { ok: false, errors: ["bundle records is not an array"], warnings: [], recordCount: 0, chainHead: null };
+  }
+  // A truncated or hand-edited bundle must fail with named errors, not a
+  // TypeError deep in the checks below.
+  const shapeProblems: string[] = [];
+  if (!manifest.range || !Number.isInteger(manifest.range.fromLedger) || !Number.isInteger(manifest.range.toLedger)) {
+    shapeProblems.push("manifest.range is missing or not integer ledgers");
+  }
+  if (!manifest.counts || typeof manifest.counts !== "object") shapeProblems.push("manifest.counts is missing");
+  if (!Number.isInteger(manifest.firstSeq)) shapeProblems.push("manifest.firstSeq is missing or not an integer");
+  if (typeof manifest.prevChainHead !== "string") shapeProblems.push("manifest.prevChainHead is missing");
+  if (typeof manifest.chainHead !== "string") shapeProblems.push("manifest.chainHead is missing");
+  if (typeof manifest.signerPublicKey !== "string") shapeProblems.push("manifest.signerPublicKey is missing");
+  if (typeof manifest.signature !== "string") shapeProblems.push("manifest.signature is missing");
+  records.forEach((record, index) => {
+    if (!record || typeof record !== "object" || typeof record.hash !== "string" || typeof record.prevHash !== "string") {
+      shapeProblems.push(`record at index ${index} is malformed`);
+    }
+  });
+  if (shapeProblems.length > 0) {
+    return { ok: false, errors: shapeProblems, warnings: [], recordCount: records.length, chainHead: null };
   }
 
   const { signature, signerPublicKey, ...unsigned } = manifest;
@@ -503,13 +616,29 @@ export function verifyAuditBundle(
   if (canonicalJson(manifest.counts.byName) !== canonicalJson(byName)) {
     errors.push("manifest counts.byName does not reconcile to the records present");
   }
+  if (manifest.complete && manifest.firstSeq !== 0) {
+    errors.push(
+      `manifest claims complete but the page starts at seq ${manifest.firstSeq}, not the first record of the range; one page cannot certify the whole range unless it starts at seq 0`,
+    );
+  }
+  if (manifest.complete && manifest.prevChainHead !== AUDIT_GENESIS_HASH) {
+    errors.push("manifest claims complete but prevChainHead is not the genesis hash; the page does not start the chain");
+  }
   if (manifest.complete && manifest.firstSeq + records.length !== manifest.counts.totalInRange) {
     errors.push(
       `complete export holds ${manifest.firstSeq + records.length} records but manifest counts.totalInRange is ${manifest.counts.totalInRange}`,
     );
   }
-  if (!manifest.complete && !manifest.nextCursor) {
+  if (manifest.finalPage && manifest.nextCursor) {
+    errors.push("manifest is the final page but still carries a nextCursor");
+  }
+  if (!manifest.complete && !manifest.finalPage && !manifest.nextCursor) {
     errors.push("manifest is incomplete but carries no nextCursor to resume from");
+  }
+  if (manifest.finalPage && manifest.firstSeq + records.length !== manifest.counts.totalInRange) {
+    errors.push(
+      `final page ends at record ${manifest.firstSeq + records.length} but manifest counts.totalInRange is ${manifest.counts.totalInRange}; the pages presented do not reach the end of the range`,
+    );
   }
 
   return {
@@ -530,8 +659,22 @@ export const AUDIT_CSV_COLUMNS = [
   "contract_id", "stream_id", "data", "prev_hash", "hash",
 ] as const;
 
+/**
+ * Spreadsheet formula injection: a cell whose text starts with `=`, `+`,
+ * `-` or `@` (optionally after whitespace/control characters) is executed
+ * as a formula when the CSV is opened in a spreadsheet. Prefixing a single
+ * quote neutralises it; `parseAuditCsv` strips exactly that prefix back
+ * off, so the round-trip to the signed records is lossless.
+ */
+const CSV_FORMULA_START = /^[\s\u0000-\u001f]*[=+\-@]/;
+
 function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const safe = CSV_FORMULA_START.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function csvUnescape(value: string): string {
+  return value.startsWith("'") && CSV_FORMULA_START.test(value.slice(1)) ? value.slice(1) : value;
 }
 
 export function auditRecordsToCsv(records: AuditRecord[]): string {
@@ -579,7 +722,14 @@ export function parseAuditCsv(text: string): AuditRecord[] {
     if (cells.length !== AUDIT_CSV_COLUMNS.length) {
       throw new Error(`CSV row has ${cells.length} cells, expected ${AUDIT_CSV_COLUMNS.length}`);
     }
-    const [seq, id, name, category, ledger, ledgerClosedAt, txHash, contractId, streamId, data, prevHash, hash] = cells;
+    const [seq, id, name, category, ledger, ledgerClosedAt, txHash, contractId, streamId, data, prevHash, hash] =
+      cells.map(csvUnescape);
+    let parsedData: Record<string, unknown>;
+    try {
+      parsedData = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      throw new Error(`CSV record ${id} has a data cell that is not valid JSON`);
+    }
     return {
       seq: Number(seq),
       id,
@@ -590,7 +740,7 @@ export function parseAuditCsv(text: string): AuditRecord[] {
       txHash: txHash === "" ? null : txHash,
       contractId: contractId === "" ? null : contractId,
       streamId: streamId === "" ? null : streamId,
-      data: JSON.parse(data) as Record<string, unknown>,
+      data: parsedData,
       prevHash,
       hash,
     };

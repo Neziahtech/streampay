@@ -17,7 +17,7 @@ GET /api/audit/export?fromLedger=100&toLedger=200&limit=1000&format=json
 | `fromLedger` | certified history start | First ledger of the range (inclusive) |
 | `toLedger` | indexed-through ledger | Last ledger of the range (inclusive) |
 | `limit` | `1000` (max `10000`) | Records per page |
-| `cursor` | — | `nextCursor` from the previous page's manifest; resumes the chain |
+| `cursor` | — | `nextCursor` from the previous page's manifest; resumes the chain. HMAC-signed by the server — an altered cursor is refused (`400`), so records cannot be skipped into a signed manifest |
 | `format` | `json` | `json` bundle, `csv` records, or `manifest` only |
 
 The JSON bundle is `{ manifest, records }`. Records are in deterministic
@@ -33,8 +33,20 @@ count for the range.
 
 The manifest (`streampay.audit-export/v1`) names the range, ordering, counts
 (total / returned / duplicates dropped / by category / by name), the chain
-head, whether the page completes the range, the resumption cursor, the
+head, whether the page is the final page, the resumption cursor, the
 coverage section (§3), and the operator signature over all of it.
+`complete` is a whole-range claim: it is only `true` when the bundle starts
+at the first record (seq 0) and reaches the end. A resumed final page has
+`finalPage: true, complete: false` — it proves the end of the range, not
+that nothing before it was skipped, and the verifier refuses a
+`complete: true` claim from any page that does not start the chain.
+
+The route has no login of its own, matching the other indexer read
+surfaces (`/streams`, `/streams/:id/proof`): access control is the
+operator's network boundary. Export cost is bounded per client by a
+fixed-window rate limit (default 30 requests/minute/IP,
+`AUDIT_EXPORT_RATE_LIMIT_PER_MINUTE`); excess requests answer `429` with
+`Retry-After`.
 
 `format=csv` returns the same records as CSV (`data` as canonical JSON in
 one column) with `x-audit-chain-head` / `x-audit-next-cursor` headers; fetch
@@ -49,9 +61,18 @@ npm run audit:verify -- bundle.json --pubkey G...OPERATOR_KEY
 npm run audit:verify -- records.csv --manifest manifest.json --pubkey G...OPERATOR_KEY
 ```
 
+`--pubkey` is required. Without it the verifier refuses to run: a forged
+bundle signed by an attacker's key would otherwise verify against the key
+named in its own manifest and print OK. The only escape is an explicit
+`--allow-unpinned`, which checks internal consistency only, prints a loud
+warning, reports `UNPINNED` (never `OK`), and proves nothing about who
+signed the bundle. A malformed or truncated bundle file fails with a named
+error and non-zero exit, not a stack trace.
+
 Exit status is non-zero unless everything holds; each failure is named
 (record tampered, chain broken, sequence gap, counts not reconciling,
-manifest signature invalid, signer not the pinned key). Coverage warnings
+manifest signature invalid, signer not the pinned key, completeness
+claimed by a page that does not start the range). Coverage warnings
 from the signed manifest are printed either way — a bundle can be authentic
 and still cover a range with known gaps.
 
@@ -76,6 +97,13 @@ explicit `warnings` when the requested range
 
 - starts before the certified history start (or before the first journalled
   event when no certified start is recorded),
+- starts before governance ingestion began — governance/policy/template/
+  oracle events were not journalled at all before the indexer subscribed to
+  them, so the ledger that saving began (`governanceIngestionStartLedger`,
+  persisted in indexer state) is recorded and any earlier range warns that
+  governance events may be missing; if no start was ever recorded the
+  manifest says governance coverage is unverified instead of staying
+  silent,
 - ends past the indexed-through ledger,
 - contains records journalled before contract ids were persisted (their
   emitting contract cannot be confirmed from the export alone), or
@@ -98,11 +126,14 @@ public key pinned out of band by the verifier.
   signer. With neither set, the route answers `503`: signing with an
   ephemeral key would produce bundles no auditor can pin.
 - Publish the public key where auditors already look (release notes, the
-  deployment's status page) and have them pass it as `--pubkey`. Without a
-  pinned key the verifier only checks internal consistency against the key
-  named in the manifest, and says so.
+  deployment's status page) and have them pass it as `--pubkey`; the
+  verifier refuses to run without it (see §2). The page-cursor HMAC key is
+  derived from the same secret under its own domain separator, so cursors
+  are authenticated without reusing the manifest signing key directly.
 - Rotation: provision the new secret, publish the new public key with its
   effective date, restart. Old bundles keep verifying against the old key;
+  outstanding pagination cursors stop verifying, so clients restart from
+  the first page;
   there is no transparency log, so two auditors comparing signer keys is
   how a silent key swap would surface.
 - Compromise of the secret is indistinguishable from legitimate signing
@@ -118,4 +149,13 @@ exported in full, because verifying against the chain is the point. What
 never leaves is offchain telemetry/PII that may have ridden along in a
 payload: trace/span ids, IPs, emails, user agents and similar keys are
 stripped recursively **before hashing**, so the exported record is exactly
-the record the chain commits to.
+the record the chain commits to. Key matching ignores case and separators
+(`email_address`, `ipAddress`, `sender_ip` all match), and a value that is
+itself an email or IP address — IPv4 or IPv6 — is dropped whatever key it
+rode in under. Bare `address` is never redacted: onchain addresses are the
+point of the export.
+
+CSV cells are formula-escaped: a cell starting with `=`, `+`, `-` or `@`
+is prefixed with a single quote so spreadsheets cannot execute it, and the
+verifier's CSV reader strips exactly that prefix back off, keeping the
+round-trip to the signed records lossless.

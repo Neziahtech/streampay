@@ -140,8 +140,27 @@ export class StreamStore extends EventEmitter {
     this.db.prepare("INSERT INTO indexer_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
   }
 
+  /**
+   * Record that governance/policy/template/oracle events are journalled from
+   * `ledger` on (#803 review). Before the ingester subscribed to those
+   * names they were never saved, so the audit manifest warns for any range
+   * starting earlier. The recorded start only ever moves earlier (a
+   * backfill that re-fetches old windows with the governance filters
+   * genuinely extends coverage); it never moves later.
+   */
+  noteGovernanceIngestionStart(ledger: number): void {
+    if (!Number.isInteger(ledger) || ledger < 0) return;
+    const existing = this.getState("governance_ingestion_start_ledger");
+    if (existing === undefined || ledger < Number(existing)) {
+      this.setState("governance_ingestion_start_ledger", String(ledger));
+    }
+  }
+
   ingest(event: DecodedEvent): void {
-    const outcome = this.db.transaction(() => this.ingestWithinTransaction(event, event.pagingToken, "ingest"))();
+    const outcome = this.db.transaction(() => {
+      this.noteGovernanceIngestionStart(event.ledger);
+      return this.ingestWithinTransaction(event, event.pagingToken, "ingest");
+    })();
     // #225: `/events/stream` (SSE) listeners are notified only after the write has
     // committed, so a listener that reads back through the store sees this event,
     // and a throwing listener cannot roll the ingestion transaction back.
@@ -158,6 +177,9 @@ export class StreamStore extends EventEmitter {
     const summary: IngestSummary = { seen: events.length, inserted: 0, duplicates: 0, projectionSkips: 0 };
     const journalled: DecodedEvent[] = [];
     this.db.transaction(() => {
+      if (events.length > 0) {
+        this.noteGovernanceIngestionStart(Math.min(...events.map((e) => e.ledger)));
+      }
       for (const event of events) {
         const outcome = this.ingestWithinTransaction(event, cursor ?? event.pagingToken, "ingest");
         if (outcome.duplicate) summary.duplicates += 1;
@@ -582,6 +604,7 @@ export class StreamStore extends EventEmitter {
       journalFloorLedger: this.journalFloorLedger() ?? null,
       completeHistoryStartLedger: stateInt("complete_event_history_start_ledger"),
       indexedThroughLedger: stateInt("lastLedger"),
+      governanceIngestionStartLedger: stateInt("governance_ingestion_start_ledger"),
     };
   }
 

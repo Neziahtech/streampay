@@ -157,6 +157,13 @@ export interface AuditExportConfig {
   signer: Keypair;
   networkPassphrase?: string;
   contractIds?: string[];
+  /**
+   * Per-client fixed-window budget for export requests. The route carries
+   * no login of its own — like the other read surfaces (`/streams`,
+   * `/streams/:id/proof`) it relies on operator network controls — so this
+   * limit is what bounds export cost per client. Default 30/minute.
+   */
+  rateLimitPerMinute?: number;
 }
 
 /**
@@ -626,9 +633,38 @@ export function createApp(
   // exports in bounded responses; coverage gaps are warnings inside the
   // signed manifest, never silent omissions. Verify offline with
   // `npm run audit:verify`. Read-only; exports are not stored server-side.
+  // Per-client fixed-window rate limit, same shape as the analytics
+  // mutation limiter: exports scan the journal and sign, so they are not
+  // free, and the route has no login of its own (operator network controls
+  // gate access, as on the other read surfaces).
+  const auditExportCounts = new Map<string, { startedMs: number; count: number }>();
+  const auditExportLimit = Math.max(1, Math.floor(auditExport?.rateLimitPerMinute ?? 30));
+  const allowAuditExport = (req: express.Request): { allowed: boolean; retryAfterSeconds: number } => {
+    const now = Date.now();
+    for (const [key, entry] of auditExportCounts) {
+      if (now - entry.startedMs >= 60_000) auditExportCounts.delete(key);
+    }
+    const key = req.ip ?? req.socket.remoteAddress ?? "unknown";
+    const entry = auditExportCounts.get(key);
+    if (!entry) {
+      if (auditExportCounts.size >= 1024) return { allowed: false, retryAfterSeconds: 60 };
+      auditExportCounts.set(key, { startedMs: now, count: 1 });
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+    if (entry.count >= auditExportLimit) {
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((entry.startedMs + 60_000 - now) / 1000)) };
+    }
+    entry.count += 1;
+    return { allowed: true, retryAfterSeconds: 0 };
+  };
   app.get("/api/audit/export", (req, res) => {
     if (!auditExport) {
       return res.status(503).json({ error: "audit export is not configured: set AUDIT_SIGNER_SECRET (or CHECKPOINT_SIGNER_SECRET)" });
+    }
+    const budget = allowAuditExport(req);
+    if (!budget.allowed) {
+      res.setHeader("Retry-After", String(budget.retryAfterSeconds));
+      return res.status(429).json({ code: "rate_limited", error: "audit export rate limit exceeded" });
     }
     const coverage = store.auditCoverage();
     const parseLedgerParam = (raw: unknown, fallback: number | null): number | null => {
@@ -653,7 +689,7 @@ export function createApp(
     let cursor;
     if (req.query.cursor !== undefined) {
       try {
-        cursor = decodeAuditCursor(String(req.query.cursor));
+        cursor = decodeAuditCursor(String(req.query.cursor), auditExport.signer);
       } catch (err) {
         return res.status(400).json({ error: err instanceof Error ? err.message : "invalid cursor" });
       }
@@ -1445,6 +1481,13 @@ export async function run(): Promise<void> {
     webhookCipher,
     analytics: { config: analyticsConfig, historyStartLedger: initialLedger, certifyHistory: analyticsEnabled },
   });
+  // Governance events are subscribed from the first tick (#803), so a fresh
+  // journal's governance coverage starts at the configured start ledger. An
+  // existing journal keeps whatever start was recorded when governance
+  // ingestion actually began; the first post-upgrade ingest records it.
+  if (initialLedger !== undefined && store.journalFloorLedger() === undefined) {
+    store.noteGovernanceIngestionStart(initialLedger);
+  }
   const analyticsMetrics = new AnalyticsMetrics();
   const analyticsRefresher = new AnalyticsRefresher(store.analytics, analyticsMetrics);
   if (analyticsEnabled) analyticsRefresher.start();
@@ -1557,6 +1600,7 @@ export async function run(): Promise<void> {
         signer: Keypair.fromSecret(auditSignerSecret),
         networkPassphrase,
         contractIds: governedContractIds,
+        rateLimitPerMinute: Math.max(1, envInt("AUDIT_EXPORT_RATE_LIMIT_PER_MINUTE", 30)),
       }
     : undefined;
   if (!auditExport) {

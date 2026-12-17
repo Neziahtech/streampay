@@ -6,6 +6,11 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as http from "node:http";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 
@@ -14,10 +19,13 @@ import { createApp } from "../index.js";
 import type { DecodedEvent } from "../types.js";
 import {
   AUDIT_GENESIS_HASH,
+  auditManifestDigest,
   auditRecordsToCsv,
   buildAuditBundle,
   decodeAuditCursor,
+  encodeAuditCursor,
   parseAuditCsv,
+  redactAuditData,
   verifyAuditBundle,
   type AuditBundle,
 } from "./audit-export.js";
@@ -148,10 +156,13 @@ describe("audit log export (#803)", () => {
       const warnings = bundle.manifest.coverage.warnings.join("\n");
       assert.match(warnings, /coverage gap: range starts at ledger 90/);
       assert.match(warnings, /coverage gap: range ends at ledger 120/);
+      // Governance ingestion began at the fixture's first ledger (100), so
+      // the pre-100 part of the range also warns governance may be missing.
+      assert.match(warnings, /governance coverage gap: range starts at ledger 90, before governance ingestion began at ledger 100/);
       // The bundle itself is still authentic — warnings are not failures.
       const result = verifyAuditBundle(bundle, { pinnedPublicKey: signer.publicKey() });
       assert.equal(result.ok, true);
-      assert.equal(result.warnings.length, 2);
+      assert.equal(result.warnings.length, 3);
     } finally {
       store.close();
     }
@@ -166,7 +177,7 @@ describe("audit log export (#803)", () => {
       assert.ok(first.manifest.nextCursor);
       assert.equal(verifyAuditBundle(first).ok, true);
 
-      const cursor = decodeAuditCursor(first.manifest.nextCursor!);
+      const cursor = decodeAuditCursor(first.manifest.nextCursor!, signer);
       const page = store.auditEventsPage(100, 105, 1000, cursor);
       const second = buildAuditBundle({
         fromLedger: 100,
@@ -182,7 +193,11 @@ describe("audit log export (#803)", () => {
       assert.equal(second.records.length, 4);
       assert.equal(second.records[0].seq, 3);
       assert.equal(second.records[0].prevHash, first.manifest.chainHead);
-      assert.equal(second.manifest.complete, true);
+      // The final page reaches the end but is not "complete" on its own:
+      // completeness is a whole-range claim only a seq-0 bundle can make.
+      assert.equal(second.manifest.finalPage, true);
+      assert.equal(second.manifest.complete, false);
+      assert.equal(second.manifest.nextCursor, null);
       assert.equal(verifyAuditBundle(second).ok, true);
 
       // A cursor replayed against a different range is refused.
@@ -316,6 +331,18 @@ describe("audit log export (#803)", () => {
       const badCursor = await get(`${bases[0]}/api/audit/export?fromLedger=100&toLedger=105&cursor=nope`);
       assert.equal(badCursor.status, 400);
 
+      // A cursor with an altered payload (skip-ahead seq) is refused: the
+      // HMAC no longer verifies, so no signed "complete" manifest issues.
+      const [payload, mac] = firstPage.manifest.nextCursor!.split(".");
+      const altered = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+      altered.seq = 6;
+      const forgedCursor = `${Buffer.from(JSON.stringify(altered), "utf8").toString("base64url")}.${mac}`;
+      const forged = await get(
+        `${bases[0]}/api/audit/export?fromLedger=100&toLedger=105&cursor=${encodeURIComponent(forgedCursor)}`,
+      );
+      assert.equal(forged.status, 400);
+      assert.match(forged.text, /cursor signature does not verify/);
+
       const disabled = await get(`${bases[1]}/api/audit/export?fromLedger=100&toLedger=105`);
       assert.equal(disabled.status, 503);
     } finally {
@@ -323,6 +350,211 @@ describe("audit log export (#803)", () => {
         server.closeAllConnections?.();
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
+      store.close();
+    }
+  });
+
+  it("cursor is HMAC-signed: altered, unsigned, or foreign cursors are rejected", () => {
+    const cursor = {
+      fromLedger: 100, toLedger: 105, afterLedger: 102,
+      afterId: "0000000102-00001", seq: 3, prevHash: "a".repeat(64),
+    };
+    const encoded = encodeAuditCursor(cursor, signer);
+    assert.deepEqual(decodeAuditCursor(encoded, signer), cursor);
+
+    // Altered payload with the original MAC: the skip-records attack.
+    const [payload, mac] = encoded.split(".");
+    const altered = { ...JSON.parse(Buffer.from(payload, "base64url").toString("utf8")), seq: 6 };
+    const forged = `${Buffer.from(JSON.stringify(altered), "utf8").toString("base64url")}.${mac}`;
+    assert.throws(() => decodeAuditCursor(forged, signer), /cursor signature does not verify/);
+
+    // Old unsigned form and a cursor minted by another signer both fail.
+    assert.throws(() => decodeAuditCursor(payload, signer), /not a valid audit export cursor/);
+    assert.throws(() => decodeAuditCursor(encoded, Keypair.random()), /cursor signature does not verify/);
+    assert.throws(() => decodeAuditCursor("nope", signer), /not a valid audit export cursor/);
+  });
+
+  it("verifier refuses a completeness claim from a page that does not start the range", () => {
+    const store = fixtureStore();
+    try {
+      const first = exportRange(store, 100, 105, 3);
+      const cursor = decodeAuditCursor(first.manifest.nextCursor!, signer);
+      const page = store.auditEventsPage(100, 105, 1000, cursor);
+      const second = buildAuditBundle({
+        fromLedger: 100, toLedger: 105, events: page.events,
+        totalInRange: store.auditEventCount(100, 105), hasMore: page.hasMore,
+        cursor, coverage: store.auditCoverage(), signer,
+        exportedAt: "2026-01-02T00:00:00Z",
+      });
+      // Re-sign a manifest that lies about completeness: signature valid,
+      // claim still refused because the page starts at seq 3.
+      const { signature: _sig, signerPublicKey: _pk, ...unsigned } = second.manifest;
+      const lying = { ...unsigned, complete: true };
+      const bundle: AuditBundle = {
+        records: second.records,
+        manifest: {
+          ...lying,
+          signerPublicKey: signer.publicKey(),
+          signature: Buffer.from(signer.sign(auditManifestDigest(lying))).toString("base64"),
+        },
+      };
+      const result = verifyAuditBundle(bundle, { pinnedPublicKey: signer.publicKey() });
+      assert.equal(result.ok, false);
+      assert.match(result.errors.join("\n"), /claims complete but the page starts at seq 3/);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("old ranges warn governance events may be missing; unrecorded start warns too", () => {
+    const store = fixtureStore();
+    try {
+      // Governance ingestion recorded from the fixture's first ledger.
+      assert.equal(store.auditCoverage().governanceIngestionStartLedger, 100);
+      assert.deepEqual(exportRange(store, 100, 105).manifest.coverage.warnings, []);
+
+      // A deployment that only began saving governance at ledger 103 must
+      // warn for any range reaching before it.
+      store.setState("governance_ingestion_start_ledger", "103");
+      const warnings = exportRange(store, 100, 105).manifest.coverage.warnings.join("\n");
+      assert.match(warnings, /governance coverage gap: range starts at ledger 100, before governance ingestion began at ledger 103/);
+      assert.doesNotMatch(exportRange(store, 103, 105).manifest.coverage.warnings.join("\n"), /governance/);
+
+      // No recorded start at all: unverified, never silent.
+      const coverage = { ...store.auditCoverage(), governanceIngestionStartLedger: null };
+      const page = store.auditEventsPage(100, 105, 1000);
+      const bundle = buildAuditBundle({
+        fromLedger: 100, toLedger: 105, events: page.events,
+        totalInRange: store.auditEventCount(100, 105), hasMore: false,
+        coverage, signer, exportedAt: "2026-01-02T00:00:00Z",
+      });
+      assert.match(bundle.manifest.coverage.warnings.join("\n"), /governance coverage unverified/);
+      assert.equal(bundle.manifest.coverage.governanceIngestionStartLedger, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("redaction covers email/IP key variants and IPv6 values", () => {
+    const redacted = redactAuditData({
+      email_address: "a@example.com",
+      ipAddress: "203.0.113.7",
+      sender_ip: "203.0.113.8",
+      clientIp: "2001:db8::1",
+      ipv6: "fe80::1",
+      contact: { userEmail: "b@example.com", note: "2001:db8:85a3::8a2e:370:7334" },
+      loopback: "::1",
+      mapped: "::ffff:203.0.113.9",
+      address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M",
+      recipient: "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBK36U",
+      amount: "1000",
+    }) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(redacted).sort(), ["address", "amount", "contact", "loopback", "mapped", "recipient"]);
+    assert.deepEqual(redacted.contact, { note: null });
+    assert.equal(redacted.loopback, null);
+    assert.equal(redacted.mapped, null);
+    assert.equal(redacted.address, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M");
+  });
+
+  it("CSV cells starting with formula characters are escaped and round-trip", () => {
+    const store = fixtureStore();
+    try {
+      const bundle = exportRange(store, 100, 105);
+      const hostile = bundle.records.map((r, i) =>
+        i === 0 ? { ...r, name: "=2+5+cmd|' /C calc'!A0", streamId: "@SUM(1+1)" } : r,
+      );
+      const csv = auditRecordsToCsv(hostile);
+      assert.match(csv, /'=2\+5/);
+      assert.match(csv, /'@SUM/);
+      assert.deepEqual(parseAuditCsv(csv), hostile);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("verify CLI requires --pubkey, names malformed bundles, never crashes", () => {
+    const store = fixtureStore();
+    try {
+      const bundle = exportRange(store, 100, 105);
+      const dir = mkdtempSync(join(tmpdir(), "audit-verify-"));
+      const bundlePath = join(dir, "bundle.json");
+      writeFileSync(bundlePath, JSON.stringify(bundle));
+      const cli = fileURLToPath(new URL("./verify-cli.js", import.meta.url));
+      const run = (...argv: string[]) => spawnSync(process.execPath, [cli, ...argv], { encoding: "utf8" });
+
+      // No pinned key: refused, even though the bundle is genuine.
+      const unpinnedRefused = run(bundlePath);
+      assert.equal(unpinnedRefused.status, 2);
+      assert.match(unpinnedRefused.stderr, /--pubkey is required/);
+
+      // Explicit escape: passes internally, loud warning, no OK wording.
+      const unpinned = run(bundlePath, "--allow-unpinned");
+      assert.equal(unpinned.status, 0);
+      assert.match(unpinned.stderr, /WARNING: --allow-unpinned/);
+      assert.match(unpinned.stdout, /^UNPINNED:/m);
+      assert.doesNotMatch(unpinned.stdout, /^OK:/m);
+
+      // Pinned: the real OK.
+      const pinned = run(bundlePath, "--pubkey", signer.publicKey());
+      assert.equal(pinned.status, 0);
+      assert.match(pinned.stdout, /^OK:/m);
+
+      // A forged bundle signed by an attacker's key cannot pass pinned.
+      const attacker = Keypair.random();
+      const page = store.auditEventsPage(100, 105, 1000);
+      const forged = buildAuditBundle({
+        fromLedger: 100, toLedger: 105, events: page.events,
+        totalInRange: store.auditEventCount(100, 105), hasMore: false,
+        coverage: store.auditCoverage(), signer: attacker,
+        exportedAt: "2026-01-02T00:00:00Z",
+      });
+      const forgedPath = join(dir, "forged.json");
+      writeFileSync(forgedPath, JSON.stringify(forged));
+      assert.equal(run(forgedPath).status, 2);
+      const forgedPinned = run(forgedPath, "--pubkey", signer.publicKey());
+      assert.equal(forgedPinned.status, 1);
+      assert.match(forgedPinned.stderr, /pinned/);
+
+      // Malformed files: clear named error, non-zero exit, no stack trace.
+      const brokenPath = join(dir, "broken.json");
+      writeFileSync(brokenPath, "{not json");
+      const broken = run(brokenPath, "--pubkey", signer.publicKey());
+      assert.equal(broken.status, 2);
+      assert.match(broken.stderr, /not valid JSON/);
+      assert.doesNotMatch(broken.stderr, /\n\s+at\s/);
+
+      const shapelessPath = join(dir, "shapeless.json");
+      writeFileSync(shapelessPath, JSON.stringify({ hello: "world" }));
+      const shapeless = run(shapelessPath, "--pubkey", signer.publicKey());
+      assert.equal(shapeless.status, 2);
+      assert.match(shapeless.stderr, /not an audit export bundle/);
+      assert.doesNotMatch(shapeless.stderr, /\n\s+at\s/);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("export endpoint rate-limits per client with 429 and Retry-After", async () => {
+    const store = fixtureStore();
+    const app = createApp(
+      store, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined,
+      { signer, rateLimitPerMinute: 2 },
+    );
+    const server = http.createServer(app);
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      const url = `${base}/api/audit/export?fromLedger=100&toLedger=105`;
+      assert.equal((await fetch(url)).status, 200);
+      assert.equal((await fetch(url)).status, 200);
+      const limited = await fetch(url);
+      assert.equal(limited.status, 429);
+      assert.ok(Number(limited.headers.get("retry-after")) >= 1);
+      assert.match(await limited.text(), /rate_limited/);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
       store.close();
     }
   });
