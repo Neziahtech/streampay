@@ -140,6 +140,13 @@ export interface MessageParams {
   "templateHistory.createdAt": { time: string };
   "templateHistory.missingIntermediate": { version: number };
   "templateJson.metadataNote": { id: number; version: number };
+  "screening.intro": { address: string; network: string };
+  "screening.needingReview": { count: number };
+  "screening.pagination": { page: number; totalPages: number; count: number };
+  "screening.dispositionRecordedAt": { kind: string; time: string };
+  "screening.notePrefix": { note: string };
+  "screening.currentDispositionNote": { kind: string };
+  "screening.footerNote": { days: number };
   "trustline.wrongNetwork": { network: string };
   "trustline.failed": { message: string };
   "trustline.unauthorizedAfter": { code: string };
@@ -277,6 +284,13 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "templateHistory.createdAt": { time: "2026-01-01T00:00:00Z" },
   "templateHistory.missingIntermediate": { version: 1 },
   "templateJson.metadataNote": { id: 7, version: 3 },
+  "screening.intro": { address: "GBBD…FLA5", network: "testnet" },
+  "screening.needingReview": { count: 3 },
+  "screening.pagination": { page: 1, totalPages: 2, count: 12 },
+  "screening.dispositionRecordedAt": { kind: "acknowledged", time: "2026-01-01 12:00" },
+  "screening.notePrefix": { note: "Reviewed" },
+  "screening.currentDispositionNote": { kind: "acknowledged" },
+  "screening.footerNote": { days: 30 },
   "trustline.wrongNetwork": { network: "Testnet" },
   "trustline.failed": { message: "Rejected." },
   "trustline.unauthorizedAfter": { code: "USDC" },
