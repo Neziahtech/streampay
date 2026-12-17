@@ -58,6 +58,7 @@ function render(props: Partial<Parameters<typeof PayrollApprovalsPanel>[0]> = {}
         runs={[{ run, approvals: [], auditLog: [] }]}
         currentAddress={CHECKER}
         now={NOW}
+        network="Test SDF Network ; September 2015"
         onDecision={() => null}
         {...props}
       />,

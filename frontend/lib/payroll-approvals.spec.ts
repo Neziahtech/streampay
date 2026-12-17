@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Keypair, StrKey, hash } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 
 import {
   appendAuditEntry,
@@ -17,6 +17,7 @@ import {
   hashPayrollRun,
   recordDecision,
   resubmitRun,
+  sep53Digest,
   totalRunAmount,
   validatePolicy,
   validateRun,
@@ -36,6 +37,7 @@ const EMPLOYEE_2 = Keypair.random().publicKey();
 const CONTRACT = StrKey.encodeContract(Buffer.alloc(32, 9));
 
 const NOW = 1_800_000_000;
+const NETWORK = "Test SDF Network ; September 2015";
 
 function makeRun(overrides: Partial<PayrollRun> = {}): PayrollRun {
   return {
@@ -64,7 +66,10 @@ function makePolicy(
   };
 }
 
-/** Signs an attestation the way a wallet would: Ed25519 over the digest. */
+/**
+ * Signs an attestation exactly the way Freighter `signMessage` does
+ * (SEP-53): Ed25519 over sha256("Stellar Signed Message:\n" + message).
+ */
 function attest(
   keypair: Keypair,
   run: PayrollRun,
@@ -80,8 +85,9 @@ function attest(
     comment,
     decidedAt,
     onBehalfOf,
+    network: NETWORK,
   });
-  const digest = hash(Buffer.from(canonicalJsonStringify(payload), "utf8"));
+  const digest = sep53Digest(canonicalJsonStringify(payload));
   return Buffer.from(keypair.sign(digest)).toString("base64");
 }
 
@@ -101,6 +107,7 @@ function approve(
       decision: "approve",
       attestation: attest(keypair, run, "approve", decidedAt),
       decidedAt,
+      network: NETWORK,
     },
     NOW,
   );
@@ -278,6 +285,7 @@ describe("quorum flow", () => {
       runHash: hashPayrollRun(run),
       attestation: attest(CHECKER_A, run, "approve", decidedAt),
       decidedAt,
+      network: NETWORK,
     });
     const evaluation = evaluateRun(policy, run, [mk(NOW), mk(NOW + 1)], NOW + 2);
     expect(evaluation.countedApprovals).toHaveLength(1);
@@ -320,6 +328,7 @@ describe("quorum flow", () => {
         decision: "reject",
         attestation: attest(CHECKER_A, run, "reject", NOW),
         decidedAt: NOW,
+        network: NETWORK,
       },
       NOW,
     );
@@ -342,6 +351,7 @@ describe("quorum flow", () => {
           "Ada's amount does not match the offer letter.",
         ),
         decidedAt: NOW,
+        network: NETWORK,
       },
       NOW,
     );
@@ -366,6 +376,7 @@ describe("quorum flow", () => {
         comment: "Wrong total.",
         attestation: attest(CHECKER_A, run, "reject", NOW, "Wrong total."),
         decidedAt: NOW,
+        network: NETWORK,
       },
       NOW,
     );
@@ -425,6 +436,7 @@ describe("expiry and delegation", () => {
         decision: "approve",
         attestation: attest(delegate, run, "approve", NOW, undefined, CHECKER_A.publicKey()),
         decidedAt: NOW,
+        network: NETWORK,
       },
       NOW,
     );
@@ -466,7 +478,7 @@ describe("attestation", () => {
       policy,
       run,
       [],
-      { approver: CHECKER_A.publicKey(), decision: "approve", decidedAt: NOW },
+      { approver: CHECKER_A.publicKey(), decision: "approve", decidedAt: NOW, network: NETWORK },
       NOW,
     );
     expect(unsigned.ok).toBe(false);
@@ -483,6 +495,7 @@ describe("attestation", () => {
         decision: "approve",
         attestation: attest(CHECKER_A, otherRun, "approve", NOW),
         decidedAt: NOW,
+        network: NETWORK,
       },
       NOW,
     );
@@ -494,6 +507,7 @@ describe("attestation", () => {
       runHash: hashPayrollRun(run),
       attestation: attest(CHECKER_A, run, "approve", NOW),
       decidedAt: NOW,
+      network: NETWORK,
     };
     expect(verifyApprovalAttestation(run, good).valid).toBe(true);
     expect(
@@ -510,24 +524,151 @@ describe("attestation", () => {
       policy,
       run,
       [],
-      { approver: CONTRACT, decision: "approve", decidedAt: NOW },
+      { approver: CONTRACT, decision: "approve", decidedAt: NOW, network: NETWORK },
       NOW,
     );
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toBe("contract_approver");
-      expect(result.message).toMatch(/multisig/);
+      // Policy validation rejects C… approvers before anything counts.
+      expect(result.error).toBe("invalid_policy");
+      expect(result.message).toMatch(/contract \(C…\)/);
     }
+    expect(validatePolicy(policy).join(" ")).toMatch(/contract \(C…\)/);
     const check = verifyApprovalAttestation(run, {
       approver: CONTRACT,
       decision: "approve",
       runHash: hashPayrollRun(run),
       decidedAt: NOW,
+      network: NETWORK,
     });
     expect(check.valid).toBe(false);
     if (!check.valid) expect(check.reason).toBe("contract_approver");
   });
 });
+
+
+  it("verifies a Freighter-style SEP-53 signature and binds the network", () => {
+    const run = makeRun();
+    // Exactly what Freighter signMessage returns: Ed25519 over
+    // sha256("Stellar Signed Message:\n" + canonical payload).
+    const payload = buildAttestationPayload({
+      run,
+      approver: CHECKER_A.publicKey(),
+      decision: "approve",
+      decidedAt: NOW,
+      network: NETWORK,
+    });
+    const signature = Buffer.from(
+      CHECKER_A.sign(sep53Digest(canonicalJsonStringify(payload))),
+    ).toString("base64");
+    const approval: PayrollApproval = {
+      approver: CHECKER_A.publicKey(),
+      decision: "approve",
+      runHash: hashPayrollRun(run),
+      attestation: signature,
+      network: NETWORK,
+      decidedAt: NOW,
+    };
+    expect(verifyApprovalAttestation(run, approval).valid).toBe(true);
+    // Same signature replayed as mainnet must not verify.
+    expect(
+      verifyApprovalAttestation(run, {
+        ...approval,
+        network: "Public Global Stellar Network ; September 2015",
+      }).valid,
+    ).toBe(false);
+    // A bare-digest signature (pre-SEP-53 behaviour) must not verify.
+    const bareDigest = Buffer.from(
+      CHECKER_A.sign(new Uint8Array(32)),
+    ).toString("base64");
+    expect(
+      verifyApprovalAttestation(run, { ...approval, attestation: bareDigest })
+        .valid,
+    ).toBe(false);
+  });
+
+  it("rejects future- and backdated decision times", () => {
+    const policy = makePolicy();
+    const run = makeRun();
+    for (const decidedAt of [NOW + 86_400, NOW - 86_400]) {
+      const result = recordDecision(
+        policy,
+        run,
+        [],
+        {
+          approver: CHECKER_A.publicKey(),
+          decision: "approve",
+          attestation: attest(CHECKER_A, run, "approve", decidedAt),
+          decidedAt,
+          network: NETWORK,
+        },
+        NOW,
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toBe("decision_time_out_of_window");
+      }
+    }
+    // A future-dated approval injected out of band never counts.
+    const future: PayrollApproval = {
+      approver: CHECKER_A.publicKey(),
+      decision: "approve",
+      runHash: hashPayrollRun(run),
+      attestation: attest(CHECKER_A, run, "approve", NOW + 86_400),
+      network: NETWORK,
+      decidedAt: NOW + 86_400,
+    };
+    const evaluation = evaluateRun(policy, run, [future], NOW);
+    expect(evaluation.countedApprovals).toHaveLength(0);
+    expect(evaluation.invalidApprovals[0].reason).toBe(
+      "decision_time_out_of_window",
+    );
+    // A delegate backdating into an ended delegation window is rejected
+    // at record time by the same window check.
+    const delegate = Keypair.random();
+    const delegated = makePolicy({
+      delegations: [
+        {
+          from: CHECKER_A.publicKey(),
+          to: delegate.publicKey(),
+          expiresAt: NOW - 3600,
+        },
+      ],
+    });
+    const backdated = recordDecision(
+      delegated,
+      run,
+      [],
+      {
+        approver: delegate.publicKey(),
+        decision: "approve",
+        attestation: attest(
+          delegate,
+          run,
+          "approve",
+          NOW - 7200,
+          undefined,
+          CHECKER_A.publicKey(),
+        ),
+        decidedAt: NOW - 7200,
+        network: NETWORK,
+      },
+      NOW,
+    );
+    expect(backdated.ok).toBe(false);
+    if (!backdated.ok) {
+      expect(backdated.error).toBe("decision_time_out_of_window");
+    }
+  });
+
+  it("fails safe when requiredApprovals is 0", () => {
+    const policy = makePolicy({ requiredApprovals: 0 });
+    const run = makeRun();
+    expect(validatePolicy(policy).join(" ")).toMatch(/positive integer/);
+    const gate = canExecute(policy, run, [], NOW);
+    expect(gate.allowed).toBe(false);
+    expect(gate.message).toMatch(/invalid, execution blocked/);
+  });
 
 describe("diff, inbox, notifications, report", () => {
   it("diffs line items between revisions", () => {
@@ -626,5 +767,12 @@ describe("diff, inbox, notifications, report", () => {
     expect(
       (report.evaluation as { countedApprovals: number }).countedApprovals,
     ).toBe(1);
+    // Actual signatures are exported so an auditor can verify offline.
+    const decisions = report.decisions as {
+      attestation?: string;
+      network: string;
+    }[];
+    expect(decisions[0].attestation).toBe(first.value.approval.attestation);
+    expect(decisions[0].network).toBe(NETWORK);
   });
 });

@@ -8,9 +8,23 @@ binding, wallet-signature attestation, an append-only audit log, an
 approver inbox with run diffs, and blocked-state messaging.
 
 Implementation: [`frontend/lib/payroll-approvals.ts`](../frontend/lib/payroll-approvals.ts)
-(pure functions, no I/O) and
-[`frontend/components/PayrollApprovalsPanel.tsx`](../frontend/components/PayrollApprovalsPanel.tsx)
-(presentational UI; the parent owns state and persistence).
+(pure functions, no I/O),
+[`frontend/lib/payroll-approval-store.ts`](../frontend/lib/payroll-approval-store.ts)
+(localStorage persistence + the release gate),
+[`frontend/components/PayrollApprovalsSection.tsx`](../frontend/components/PayrollApprovalsSection.tsx)
+(policy setup + request-approval, mounted in the payroll batch form),
+and [`frontend/components/PayrollApprovalsPanel.tsx`](../frontend/components/PayrollApprovalsPanel.tsx)
+(approver inbox UI).
+
+**Wired into the real app:** the payroll batch form
+(`BatchStreamForm`, home page) mounts the approvals section and its
+release action consults `payrollReleaseGate` against persisted state
+before submitting — no policy, an invalid policy, no approval request
+for the exact batch content, or quorum not reached all block release.
+Policy, runs, approvals and the audit log persist in localStorage
+(network-scoped); checkers connect their own wallet in the same
+browser to decide. Moving state server-side so checkers can decide
+from their own machines is future work.
 
 - [1. Trust model — read this first](#1-trust-model--read-this-first)
 - [2. Policy model](#2-policy-model)
@@ -96,12 +110,20 @@ decimal strings) of a domain-separated payload
 line items in order.
 
 A decision attests a canonical payload naming the run hash, decision,
-comment, timestamp, and delegate seat when applicable. The checker's
-wallet signs it (Freighter `signMessage`, the same pattern as
-`frontend/lib/discovery/client.ts`); verification accepts a signature
-over the payload digest or the payload bytes, matching how discovery
-consent signatures are verified. Approvals without a verifying
-attestation never count.
+comment, timestamp, network passphrase (testnet/mainnet), and delegate
+seat when applicable. The checker's wallet signs it with Freighter
+`signMessage`, which is SEP-53: the signature is over
+`sha256("Stellar Signed Message:\n" + canonical payload)`, and
+verification checks exactly that digest (`sep53Digest`). A signature
+made for one network does not verify on the other. Approvals without a
+verifying attestation never count.
+
+Decision timestamps are window-checked: `recordDecision` only accepts
+a decision recorded within `DECISION_TIME_WINDOW_SECONDS` (300s) of
+the recording clock, so approvals cannot be future-dated (counting
+now, expiring far later) or backdated into a delegation window that
+has ended; evaluation likewise refuses future-dated or pre-run
+decisions injected out of band.
 
 A contract (`C…`) approver cannot produce an Ed25519 attestation, so
 contract/multisig approvers are rejected with an explicit error rather
@@ -114,8 +136,10 @@ approvals invalidated, resubmitted, executed — appends an entry
 (`appendAuditEntry`) with sequence number, timestamp, actor, run hash,
 decision and comment. Entries are never edited or removed;
 `buildRunReport` / `serializeRunReport` export the run, policy summary,
-evaluation, every decision (counted and invalidated, with reasons), and
-the full audit log as JSON to attach to the payroll record.
+evaluation, every decision (counted and invalidated, with reasons,
+**including the actual attestation signatures and network**, so an
+auditor can verify them offline), and the full audit log as JSON to
+attach to the payroll record.
 
 ## 6. Edge cases
 
@@ -129,7 +153,11 @@ the full audit log as JSON to attach to the payroll record.
   approver and their delegate share one seat.
 - **Concurrent approvers:** decisions are considered in timestamp order;
   a seat counts once, later duplicates are reported, not double-counted.
-- **Contract/multisig approver:** rejected explicitly (see §4).
+- **Contract/multisig approver:** rejected in policy validation and at
+  decision time (see §4).
+- **Bad policy fails safe:** `canExecute` validates policy and run
+  first — `requiredApprovals: 0` (or any malformed policy) blocks
+  execution instead of reading as "approved with zero approvals".
 - **Rejected then resubmitted:** revision bump keeps the full audit
   history while resetting the round (see §3).
 - **Approval expiry:** decisions older than `approvalTtlSeconds` stop
@@ -140,20 +168,30 @@ the full audit log as JSON to attach to the payroll record.
 
 `approvalNotificationIntents` owns the recipient logic — checkers on
 approval requested/invalidated, the maker on approved/rejected, never
-the actor themselves — and returns intents for the existing
-`frontend/lib/notifications/` dispatcher to deliver over its channels.
+the actor themselves — and the payroll form surfaces intents in-app.
+
+**Future work:** external delivery via `frontend/lib/notifications/`
+is not wired yet. That dispatcher is server-side and stream-event
+shaped (subscriptions, webhook/email/telegram channels), while
+payroll approvals currently persist client-side, so there is no server
+endpoint to hand intents to. Wiring it up belongs with moving approval
+state server-side.
 
 ## 8. Tests
 
 ```bash
 cd frontend
-npx vitest run lib/payroll-approvals.spec.ts components/PayrollApprovalsPanel.spec.tsx
+npx vitest run lib/payroll-approvals.spec.ts lib/payroll-approval-store.spec.ts components/PayrollApprovalsPanel.spec.tsx
 ```
 
 The core suite covers quorum, self-approval blocking, hash invalidation
 on edit, rejection + resubmission history, expiry, delegation windows,
 removed approvers, concurrent duplicate seats, attestation verification
 (including tampered and contract-approver cases), diffs, inbox,
-notification routing, and report export. The panel suite covers the
+notification routing, report export (with signatures), Freighter-style
+SEP-53 signatures, future/backdated decision rejection, and
+`requiredApprovals: 0` fail-safe. The store suite covers the release
+gate end to end (no policy → no request → pending → approved →
+edited-batch re-block) and persistence round-trips. The panel suite covers the
 inbox/blocked messaging, maker exclusion, attestation signing hand-off,
 error surfacing, and report export.

@@ -41,6 +41,21 @@ import { Keypair, StrKey, hash } from "@stellar/stellar-sdk";
 /** Domain separator for run hashes and attestation payloads. */
 export const PAYROLL_APPROVAL_DOMAIN = "StreamPayPayrollApproval:v1";
 
+/**
+ * SEP-53 prefix Freighter prepends before hashing a `signMessage` payload:
+ * the wallet signs `sha256("Stellar Signed Message:\n" + message)`, never
+ * the raw message or a bare digest of it.
+ */
+export const SEP53_MESSAGE_PREFIX = "Stellar Signed Message:\n";
+
+/**
+ * How far a decision timestamp may drift from the recording clock.
+ * Decisions are only accepted when recorded within this window of `now`,
+ * so a checker cannot future-date an approval (counting now, expiring
+ * far later) or backdate one into a delegation window that has ended.
+ */
+export const DECISION_TIME_WINDOW_SECONDS = 300;
+
 /** One payroll line: a stream to `recipient` depositing `amount`. */
 export interface PayrollLineItem {
   recipient: string;
@@ -117,6 +132,8 @@ export interface PayrollApproval {
    * Approvals without a valid attestation never count.
    */
   attestation?: string;
+  /** Network passphrase the attestation was signed for (bound in payload). */
+  network: string;
   /** Unix seconds. */
   decidedAt: number;
   /** Set when a delegate decided on behalf of this approver. */
@@ -137,6 +154,7 @@ export type ApprovalInvalidReason =
   | "duplicate"
   | "missing_attestation"
   | "bad_attestation"
+  | "decision_time_out_of_window"
   | "contract_approver";
 
 export interface InvalidApproval {
@@ -172,6 +190,7 @@ export type ApprovalErrorCode =
   | "comment_required"
   | "contract_approver"
   | "bad_attestation"
+  | "decision_time_out_of_window"
   | "not_approved";
 
 export type ApprovalResult<T> =
@@ -268,10 +287,11 @@ export function validatePolicy(
   const problems: string[] = [];
   const seen = new Set<string>();
   for (const approver of policy.approvers) {
-    if (
-      !StrKey.isValidEd25519PublicKey(approver) &&
-      !StrKey.isValidContract(approver)
-    ) {
+    if (StrKey.isValidContract(approver)) {
+      problems.push(
+        `Approver ${approver} is a contract (C…) address and cannot attest off-chain; use an account (G…) approver or route through multisig.`,
+      );
+    } else if (!StrKey.isValidEd25519PublicKey(approver)) {
       problems.push(`Approver ${approver} is not a valid Stellar address.`);
     }
     if (seen.has(approver)) {
@@ -417,10 +437,13 @@ export function buildAttestationPayload(params: {
   comment?: string;
   decidedAt: number;
   onBehalfOf?: string;
+  /** Network passphrase (testnet/mainnet), bound into the signed payload. */
+  network: string;
 }): Record<string, unknown> {
   return {
     domain: PAYROLL_APPROVAL_DOMAIN,
     action: "PAYROLL_RUN_DECISION",
+    network: params.network,
     runId: params.run.id,
     revision: params.run.revision,
     runHash: hashPayrollRun(params.run),
@@ -434,16 +457,20 @@ export function buildAttestationPayload(params: {
   };
 }
 
+/** SEP-53 digest Freighter signs for a message: sha256(prefix + message). */
+export function sep53Digest(message: string): Uint8Array {
+  return hash(textEncoder.encode(SEP53_MESSAGE_PREFIX + message));
+}
+
 export type AttestationCheck =
   | { valid: true }
   | { valid: false; reason: ApprovalInvalidReason; message: string };
 
 /**
  * Verifies a decision's wallet attestation against the run it claims to
- * attest. Accepts a signature over the SHA-256 digest of the canonical
- * payload or over the canonical payload bytes themselves, matching how
- * Freighter `signMessage` output is verified elsewhere in this codebase
- * (see `lib/discovery/crypto.ts`).
+ * attest, exactly as Freighter `signMessage` produces it (SEP-53): the
+ * signature is over `sha256("Stellar Signed Message:\n" + message)` where
+ * the message is the canonical payload, network passphrase included.
  */
 export function verifyApprovalAttestation(
   run: PayrollRun,
@@ -478,6 +505,7 @@ export function verifyApprovalAttestation(
     comment: approval.comment,
     decidedAt: approval.decidedAt,
     onBehalfOf: approval.onBehalfOf,
+    network: approval.network,
   });
   const canonical = canonicalJsonStringify(payload);
   const signature = base64ToBytes(approval.attestation);
@@ -496,11 +524,7 @@ export function verifyApprovalAttestation(
     };
   }
   const keypair = Keypair.fromPublicKey(approval.approver);
-  const canonicalBytes = textEncoder.encode(canonical);
-  if (
-    keypair.verify(hash(canonicalBytes), signature) ||
-    keypair.verify(canonicalBytes, signature)
-  ) {
+  if (keypair.verify(sep53Digest(canonical), signature)) {
     return { valid: true };
   }
   return {
@@ -550,6 +574,16 @@ export function evaluateRun(
 
     if (approval.runHash !== runHash) {
       reject("hash_mismatch");
+      continue;
+    }
+    if (
+      !Number.isFinite(approval.decidedAt) ||
+      approval.decidedAt > now + DECISION_TIME_WINDOW_SECONDS ||
+      approval.decidedAt < run.createdAt - DECISION_TIME_WINDOW_SECONDS
+    ) {
+      // Future-dated decisions must not count now (and stay valid for an
+      // age); decisions predating the run are backdated fabrications.
+      reject("decision_time_out_of_window");
       continue;
     }
     if (StrKey.isValidContract(approval.approver)) {
@@ -630,6 +664,18 @@ export function canExecute(
   approvals: PayrollApproval[],
   now: number,
 ): { allowed: boolean; message: string } {
+  // Fail safe: a malformed policy/run never unlocks execution. In
+  // particular requiredApprovals: 0 must not read as "approved".
+  const problems = [
+    ...validatePolicy(policy, run.maker),
+    ...validateRun(run),
+  ];
+  if (problems.length > 0) {
+    return {
+      allowed: false,
+      message: `Approval policy/run is invalid, execution blocked: ${problems.join(" ")}`,
+    };
+  }
   const evaluation = evaluateRun(policy, run, approvals, now);
   switch (evaluation.status) {
     case "not_required":
@@ -700,6 +746,8 @@ export interface RecordDecisionInput {
   comment?: string;
   attestation?: string;
   decidedAt: number;
+  /** Network passphrase the attestation was signed for. */
+  network: string;
 }
 
 /**
@@ -742,6 +790,15 @@ export function recordDecision(
       `Run is already ${before.status}; no further decisions are accepted on this revision.`,
     );
   }
+  if (
+    !Number.isFinite(input.decidedAt) ||
+    Math.abs(input.decidedAt - now) > DECISION_TIME_WINDOW_SECONDS
+  ) {
+    return fail(
+      "decision_time_out_of_window",
+      `Decision time must be within ${DECISION_TIME_WINDOW_SECONDS} seconds of the current time; future- or backdated decisions are rejected.`,
+    );
+  }
   if (StrKey.isValidContract(input.approver)) {
     return fail(
       "contract_approver",
@@ -776,6 +833,7 @@ export function recordDecision(
     ...(input.comment?.trim() ? { comment: input.comment.trim() } : {}),
     runHash: before.runHash,
     ...(input.attestation ? { attestation: input.attestation } : {}),
+    network: input.network,
     decidedAt: input.decidedAt,
     ...(seat !== input.approver ? { onBehalfOf: seat } : {}),
   };
@@ -1005,10 +1063,16 @@ export interface ApprovalNotificationIntent {
 }
 
 /**
- * Who should hear about an approval event. Intents are the seam into
- * `lib/notifications/`: the dispatcher owns channels and delivery, this
- * function owns the recipient logic (checkers on request/invalidation,
- * the maker on outcome). The actor never notifies themselves.
+ * Who should hear about an approval event. The actor never notifies
+ * themselves.
+ *
+ * FUTURE WORK (not yet wired): external delivery via `lib/notifications/`.
+ * That dispatcher is server-side and stream-event-shaped (subscriptions,
+ * webhook/email/telegram channels); payroll approvals currently persist
+ * client-side, so there is no server endpoint to hand intents to. Until
+ * approvals move server-side, intents are surfaced in-app only (panel +
+ * toast in the payroll form) and this function owns recipient logic for
+ * whichever dispatcher lands later.
  */
 export function approvalNotificationIntents(params: {
   kind: ApprovalNotificationKind;
@@ -1089,8 +1153,14 @@ export function buildRunReport(
       ...(approval.comment ? { comment: approval.comment } : {}),
       runHash: approval.runHash,
       decidedAt: approval.decidedAt,
+      network: approval.network,
       ...(approval.onBehalfOf ? { onBehalfOf: approval.onBehalfOf } : {}),
       attested: Boolean(approval.attestation),
+      // Actual signature, so an auditor can verify it offline against
+      // the canonical payload (SEP-53 digest, network included).
+      ...(approval.attestation
+        ? { attestation: approval.attestation }
+        : {}),
     })),
     auditLog,
   };

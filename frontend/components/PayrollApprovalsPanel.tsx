@@ -50,6 +50,8 @@ export interface PayrollApprovalsPanelProps {
   currentAddress: string | null;
   /** Unix seconds; the parent refreshes this so expiry stays honest. */
   now: number;
+  /** Network passphrase bound into every signed attestation payload. */
+  network: string;
   /** Asset decimals for amount display. Defaults to 7 (XLM stroops). */
   decimals?: number;
   signAttestation?: (
@@ -74,6 +76,7 @@ export default function PayrollApprovalsPanel({
   runs,
   currentAddress,
   now,
+  network,
   decimals = 7,
   signAttestation,
   onDecision,
@@ -122,6 +125,7 @@ export default function PayrollApprovalsPanel({
           comment,
           decidedAt: now,
           onBehalfOf: seat,
+          network,
         });
         attestation = await signAttestation(
           canonicalJsonStringify(payload),
@@ -134,6 +138,7 @@ export default function PayrollApprovalsPanel({
         comment,
         attestation,
         decidedAt: now,
+        network,
       });
       if (error) {
         setErrors((prev) => ({ ...prev, [run.id]: error }));

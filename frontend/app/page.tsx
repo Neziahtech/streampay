@@ -303,6 +303,7 @@ export default function Home() {
       />
 
       <BatchStreamForm
+        makerAddress={address}
         onCreate={async (token, entries, cancelable) => {
           try {
             const ids = await createStreams(address, token, entries, cancelable, signTransaction);
