@@ -164,7 +164,7 @@ export default function Dashboard() {
 
       <Suspense fallback={<PanelLoading />}>
       <StreamForm
-          walletAddress={address}
+          sender={address}
           onCreate={async (args: StreamArgs) => {
             setError("");
             try {
