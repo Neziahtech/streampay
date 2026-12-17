@@ -15,6 +15,20 @@ import { useLocale } from "@/lib/i18n/provider";
 import { parseTokenAmount } from "@/lib/i18n/amounts";
 import { durationSecondsFromDays } from "@/lib/duration";
 import {
+  currentNetworkLabel,
+  createPreset,
+  deletePreset,
+  duplicatePreset,
+  groupPresetsByOrganisation,
+  loadPresets,
+  presetToFormValues,
+  renamePreset,
+  MAX_ORGANISATION_LABEL_LENGTH,
+  MAX_PRESET_NAME_LENGTH,
+  type PresetScope,
+  type TemplatePreset,
+} from "@/lib/templates/presets";
+import {
   durationSeconds,
   mapCreationErrorToField,
   validateDeposit,
@@ -60,6 +74,8 @@ export default function StreamForm({
   sender,
 }: {
   onCreate: (args: StreamArgs) => Promise<void>;
+  /** Connected wallet (G…). Presets are only shown/loaded when present. */
+  walletAddress?: string | null;
   /**
    * The connected sender address. When it is a multisig contract (`C…`), the
    * form shows how many signer approvals creating the stream will need.
@@ -89,6 +105,28 @@ export default function StreamForm({
   // render is unchanged. `formError` is only for rejections no field can fix.
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<StreamFormField, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [useOracle, setUseOracle] = useState(false);
+  const [assetUnverified, setAssetUnverified] = useState(false);
+
+  // Local template parameter presets (#859), scoped to wallet + network.
+  const presetScope: PresetScope | null = useMemo(
+    () => (walletAddress ? { wallet: walletAddress, network: currentNetworkLabel() } : null),
+    [walletAddress]
+  );
+  const [presets, setPresets] = useState<TemplatePreset[]>([]);
+  const [presetOrgFilter, setPresetOrgFilter] = useState("");
+  const [presetName, setPresetName] = useState("");
+  const [presetOrg, setPresetOrg] = useState("");
+  const [presetMessage, setPresetMessage] = useState<string | null>(null);
+  const [presetError, setPresetError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+
+  useEffect(() => {
+    // Re-scope presets when the connected wallet/network changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPresets(presetScope ? loadPresets(presetScope) : []);
+  }, [presetScope]);
 
   const { t, locale, formatToken } = useLocale();
 
@@ -116,15 +154,24 @@ export default function StreamForm({
       ? { code: "XLM", decimals: 7 }
       : contractMeta ?? { code: "TOKEN", decimals: 7 };
 
-  // Load asset meta for contract token choices
+  // Load asset meta for contract token choices. When the contract cannot be
+  // resolved, the preset still applies and the asset is shown as unverified.
   useEffect(() => {
     let active = true;
     if (asset === "contract") {
       const token = args.token.trim();
       if (token) {
-        fetchAssetMeta(token).then((meta) => {
-          if (active) setContractMeta(meta);
-        });
+        fetchAssetMeta(token)
+          .then((meta) => {
+            if (!active) return;
+            setContractMeta(meta);
+            setAssetUnverified(meta.code === "TOKEN" || meta.code.includes("…"));
+          })
+          .catch(() => {
+            if (!active) return;
+            setContractMeta(null);
+            setAssetUnverified(true);
+          });
       }
     }
     return () => {
@@ -152,6 +199,11 @@ export default function StreamForm({
 
   // Stable IDs for ARIA associations (WCAG 1.3.1 / 4.1.2)
   const formId = useId();
+  const presetFilterId = `${formId}-preset-filter`;
+  const presetPickerId = `${formId}-preset-picker`;
+  const presetNameId = `${formId}-preset-name`;
+  const presetOrgId = `${formId}-preset-org`;
+  const oracleId = `${formId}-oracle`;
   const assetId = `${formId}-asset`;
   const tokenId = `${formId}-token`;
   const tokenHintId = `${formId}-token-hint`;
@@ -233,6 +285,10 @@ export default function StreamForm({
       };
       setArgs(next);
       setFormError(null);
+      if (k === "token") {
+        setContractMeta(null);
+        setAssetUnverified(false);
+      }
       // A field already showing an error re-validates as it is fixed; a
       // clean field stays silent while typing so nothing flashes mid-word.
       const field = fieldForKey(k);
@@ -240,6 +296,130 @@ export default function StreamForm({
         setFieldError(field, issueForField(field, next, asset, policy));
       }
     };
+
+  const presetGroups = useMemo(() => groupPresetsByOrganisation(presets), [presets]);
+  const visiblePresetGroups = presetOrgFilter
+    ? presetGroups.filter((g) => g.organisation === presetOrgFilter)
+    : presetGroups;
+
+  const applyPreset = (preset: TemplatePreset) => {
+    const applied = presetToFormValues(preset);
+    const nextArgs: StreamArgs = {
+      ...args,
+      token: applied.asset === "native" ? "" : applied.token,
+      deposit: applied.deposit,
+      days: applied.days,
+      cancelable: applied.cancelable,
+    };
+    setAsset(applied.asset);
+    setContractMeta(null);
+    setAssetUnverified(false);
+    setArgs(nextArgs);
+    setUseOracle(applied.useOracle);
+    setFormError(null);
+    // Run the existing validation immediately so a preset outside the current
+    // policy/template bounds shows the normal field errors. Never auto-submit.
+    const issues = validateStreamForm(
+      {
+        asset: applied.asset,
+        token: applied.asset === "contract" ? applied.token : "native",
+        recipient: args.recipient,
+        deposit: applied.deposit,
+        days: applied.days,
+      },
+      validationOptions(policy)
+    );
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const field of ["token", "deposit", "duration"] as const) delete next[field];
+      for (const issue of issues) {
+        if (issue.field === "token" || issue.field === "deposit" || issue.field === "duration") {
+          next[issue.field] = issue.message;
+        }
+      }
+      return next;
+    });
+    setPresetError(null);
+    setPresetMessage(`Applied preset "${preset.name}".`);
+  };
+
+  const savePresetFromForm = () => {
+    if (!presetScope) return;
+    let durationSecondsValue: bigint;
+    try {
+      durationSecondsValue = durationSecondsFromDays(args.days);
+    } catch {
+      setPresetMessage(null);
+      setPresetError("Enter a valid duration before saving a preset.");
+      return;
+    }
+    const depositText = depositParse.ok ? depositParse.value.toString() : args.deposit.trim();
+    const result = createPreset(presetScope, {
+      name: presetName,
+      organisation: presetOrg,
+      token: asset === "native" ? NATIVE_XLM : args.token.trim(),
+      duration: durationSecondsValue.toString(),
+      cancelable: args.cancelable,
+      useOracle,
+      minDeposit: depositText,
+      maxDeposit: depositText,
+    });
+    setPresets(result.presets);
+    if (!result.ok) {
+      setPresetMessage(null);
+      setPresetError(result.error.message);
+      return;
+    }
+    setPresetError(null);
+    setPresetMessage(`Saved preset "${result.preset.name}".`);
+    setPresetName("");
+  };
+
+  const handleRenamePreset = (id: string) => {
+    if (!presetScope) return;
+    const result = renamePreset(presetScope, id, renameValue);
+    setPresets(result.presets);
+    if (!result.ok) {
+      setPresetMessage(null);
+      setPresetError(result.error.message);
+      return;
+    }
+    setRenamingId(null);
+    setRenameValue("");
+    setPresetError(null);
+    setPresetMessage(`Renamed preset to "${result.preset.name}".`);
+  };
+
+  const handleDuplicatePreset = (id: string) => {
+    if (!presetScope) return;
+    const result = duplicatePreset(presetScope, id);
+    setPresets(result.presets);
+    if (!result.ok) {
+      setPresetMessage(null);
+      setPresetError(result.error.message);
+      return;
+    }
+    setPresetError(null);
+    setPresetMessage(`Duplicated preset as "${result.preset.name}".`);
+  };
+
+  const handleDeletePreset = (id: string) => {
+    if (!presetScope) return;
+    const result = deletePreset(presetScope, id);
+    setPresets(result.presets);
+    if (!result.ok) {
+      setPresetMessage(null);
+      setPresetError(result.error?.message ?? "Preset not found.");
+      return;
+    }
+    if (renamingId === id) setRenamingId(null);
+    setPresetError(null);
+    setPresetMessage("Preset deleted.");
+  };
+
+  const presetErrorGuard = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") event.preventDefault();
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -312,6 +492,193 @@ export default function StreamForm({
         {t("form.srDescription")}
       </p>
 
+      {/* Local template parameter presets (#859): only shown for a connected
+          wallet. Organisation labels are local-only, never shared. */}
+      {presetScope && (
+        <div className="card" aria-label="Template presets" style={{ marginBottom: "1rem" }}>
+          <h3>Template presets</h3>
+          <p className="muted" style={{ fontSize: "0.85rem" }}>
+            Saved in this browser for the connected wallet and network. Organisation labels are
+            local only. Presets contain stream parameters, never recipients or personal data.
+          </p>
+
+          {presetGroups.length > 0 ? (
+            <div className="row">
+              <div>
+                <label htmlFor={presetFilterId}>Organisation</label>
+                <select
+                  id={presetFilterId}
+                  value={presetOrgFilter}
+                  onChange={(e) => setPresetOrgFilter(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">All organisations</option>
+                  {presetGroups.map((group) => (
+                    <option key={group.organisation} value={group.organisation}>
+                      {group.organisation}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor={presetPickerId}>Apply preset</label>
+                <select
+                  id={presetPickerId}
+                  value=""
+                  onChange={(e) => {
+                    const chosen = presets.find((p) => p.id === e.target.value);
+                    if (chosen) applyPreset(chosen);
+                  }}
+                  disabled={busy}
+                >
+                  <option value="">Choose a preset…</option>
+                  {visiblePresetGroups.map((group) => (
+                    <optgroup key={group.organisation} label={group.organisation}>
+                      {group.presets.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <p className="muted">No presets saved for this wallet and network yet.</p>
+          )}
+
+          {visiblePresetGroups.length > 0 && (
+            <ul style={{ listStyle: "none", padding: 0, margin: "0.75rem 0" }}>
+              {visiblePresetGroups.map((group) => (
+                <li key={group.organisation}>
+                  <strong>{group.organisation}</strong>
+                  <ul style={{ listStyle: "none", paddingLeft: "0.75rem" }}>
+                    {group.presets.map((preset) => (
+                      <li key={preset.id} style={{ margin: "0.35rem 0" }}>
+                        {renamingId === preset.id ? (
+                          <span>
+                            <input
+                              type="text"
+                              aria-label={`New name for ${preset.name}`}
+                              value={renameValue}
+                              maxLength={MAX_PRESET_NAME_LENGTH}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              onKeyDown={presetErrorGuard}
+                              disabled={busy}
+                            />
+                            <button type="button" onClick={() => handleRenamePreset(preset.id)} disabled={busy}>
+                              Save name
+                            </button>
+                            <button type="button" onClick={() => setRenamingId(null)} disabled={busy}>
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <span>
+                            <span>{preset.name}</span>{" "}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyPreset(preset)
+                              }
+                              disabled={busy}
+                            >
+                              Apply
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingId(preset.id);
+                                setRenameValue(preset.name);
+                              }}
+                              disabled={busy}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicatePreset(preset.id)}
+                              disabled={busy}
+                            >
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePreset(preset.id)}
+                              disabled={busy}
+                            >
+                              Delete
+                            </button>
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="row">
+            <div>
+              <label htmlFor={oracleId}>Use price oracle</label>
+              <select
+                id={oracleId}
+                value={useOracle ? "yes" : "no"}
+                onChange={(e) => setUseOracle(e.target.value === "yes")}
+                disabled={busy}
+              >
+                <option value="no">No (ledger time)</option>
+                <option value="yes">Yes (oracle time)</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor={presetNameId}>Preset name</label>
+              <input
+                id={presetNameId}
+                type="text"
+                value={presetName}
+                maxLength={MAX_PRESET_NAME_LENGTH}
+                placeholder="e.g. Payroll 30 days"
+                onChange={(e) => setPresetName(e.target.value)}
+                onKeyDown={presetErrorGuard}
+                disabled={busy}
+              />
+            </div>
+            <div>
+              <label htmlFor={presetOrgId}>Organisation label</label>
+              <input
+                id={presetOrgId}
+                type="text"
+                value={presetOrg}
+                maxLength={MAX_ORGANISATION_LABEL_LENGTH}
+                placeholder="e.g. Acme Ops"
+                onChange={(e) => setPresetOrg(e.target.value)}
+                onKeyDown={presetErrorGuard}
+                disabled={busy}
+              />
+            </div>
+            <div>
+              <button type="button" onClick={savePresetFromForm} disabled={busy}>
+                Save preset from form
+              </button>
+            </div>
+          </div>
+
+          {presetError && (
+            <div role="alert" className="err">
+              {presetError}
+            </div>
+          )}
+          {presetMessage && (
+            <div role="status" className="muted">
+              {presetMessage}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="row">
         <div>
           <label htmlFor={assetId}>
@@ -321,7 +688,11 @@ export default function StreamForm({
           <select
             id={assetId}
             value={asset}
-            onChange={(e) => setAsset(e.target.value as AssetChoice)}
+            onChange={(e) => {
+              setAsset(e.target.value as AssetChoice);
+              setContractMeta(null);
+              setAssetUnverified(false);
+            }}
             disabled={busy}
             required
           >
@@ -422,6 +793,12 @@ export default function StreamForm({
       {asset === "native" && (
         <p className="muted mono" style={{ wordBreak: "break-all" }}>
           {t("form.nativeContractNote", { contractId: tokenContractId(NATIVE_XLM) })}
+        </p>
+      )}
+
+      {asset === "contract" && assetUnverified && (
+        <p className="muted" role="status">
+          Asset metadata unavailable — token contract shown as unverified.
         </p>
       )}
 
