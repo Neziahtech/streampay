@@ -163,3 +163,11 @@ export function useWallet(): WalletContextValue {
   }
   return ctx;
 }
+
+/**
+ * Returns the current wallet context when inside a `<WalletProvider>`, or `null`
+ * when rendered standalone (e.g., Storybook or isolated component tests).
+ */
+export function useOptionalWallet(): WalletContextValue | null {
+  return useContext(WalletContext);
+}
