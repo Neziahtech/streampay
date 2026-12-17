@@ -1,8 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Keypair } from "@stellar/stellar-sdk";
 import type { ChallengeMessage } from "./types";
 
 const CHALLENGE_TTL_SECONDS = 300; // 5 minutes validity
+const SESSION_TOKEN_TTL_SECONDS = 900; // 15 minutes session validity
+const SESSION_SECRET =
+  process.env.NOTIFICATION_AUTH_SECRET || randomBytes(32).toString("hex");
 const usedNonces = new Map<string, number>(); // nonce -> expiresAt
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -143,5 +146,62 @@ function cleanupExpiredNonces(now: number) {
     if (now > expiresAt) {
       usedNonces.delete(nonce);
     }
+  }
+}
+
+/**
+ * Issues a short-lived HMAC-signed session token after a signature challenge
+ * succeeds so the UI can perform follow-up mutations and history reads without
+ * prompting Freighter to sign every individual request.
+ */
+export function issueAuthSessionToken(
+  address: string,
+  ttlSeconds = SESSION_TOKEN_TTL_SECONDS
+): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const payload = Buffer.from(JSON.stringify({ address, exp }), "utf8").toString("base64url");
+  const sig = createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+/**
+ * Verifies a short-lived HMAC-signed session token against the expected address.
+ */
+export function verifyAuthSessionToken(
+  token: string,
+  expectedAddress: string
+): { valid: boolean; reason?: string } {
+  const parts = token.trim().split(".");
+  if (parts.length !== 2) {
+    return { valid: false, reason: "Malformed authentication token." };
+  }
+
+  const [payload, providedSig] = parts;
+  const expectedSig = createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+
+  const providedBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return { valid: false, reason: "Invalid authentication token signature." };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      address?: string;
+      exp?: number;
+    };
+    if (!parsed.address || parsed.address !== expectedAddress) {
+      return { valid: false, reason: "Token address does not match requested address." };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof parsed.exp !== "number" || now > parsed.exp) {
+      return { valid: false, reason: "Authentication token has expired." };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: "Invalid authentication token payload." };
   }
 }
