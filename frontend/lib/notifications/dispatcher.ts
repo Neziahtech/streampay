@@ -5,7 +5,8 @@ import type {
   Notifier,
   NotificationChannelType,
 } from "./types.ts";
-import { SubscriptionStore, defaultSubscriptionStore } from "./store.ts";
+import { SubscriptionStore, defaultSubscriptionStore, digestScheduleOf } from "./store.ts";
+import { digestPeriodKey, previousDigestAt } from "./digest-schedule.ts";
 import {
   WebhookNotifier,
   EmailNotifier,
@@ -92,6 +93,8 @@ export class NotificationDispatcher {
     successCount: number;
     failureCount: number;
     deferredCount?: number;
+    /** Events buffered for a timezone-scheduled digest instead of sent now. */
+    queuedCount: number;
   }> {
     return globalFrontendTracer.withSpan(
       "push.dispatch",
@@ -108,6 +111,7 @@ export class NotificationDispatcher {
         let successCount = 0;
         let failureCount = 0;
         let deferredCount = 0;
+        let queuedCount = 0;
 
         for (const sub of matchingSubscriptions) {
           if (this.store.isDestinationDisabled(sub.channel, sub.config)) {
@@ -119,6 +123,14 @@ export class NotificationDispatcher {
 
           const idempotencyKey = `${event.id}:${sub.id}`;
           if (this.store.hasDeliveredIdempotencyKey(idempotencyKey)) {
+            continue;
+          }
+
+          // Timezone-scheduled email digests (#875) are buffered for the
+          // subscription's next local fire time and sent by flushDueDigests().
+          if (!options.isTest && digestScheduleOf(sub)) {
+            await this.store.enqueueDigestEvent(sub.id, event);
+            queuedCount++;
             continue;
           }
 
@@ -157,6 +169,7 @@ export class NotificationDispatcher {
         span.setAttribute("push.dispatched_count", dispatchedCount);
         span.setAttribute("push.success_count", successCount);
         span.setAttribute("push.failure_count", failureCount);
+        span.setAttribute("push.queued_count", queuedCount);
 
         if (failureCount > 0 && successCount === 0 && dispatchedCount > 0) {
           span.setStatus("ERROR", "All notification deliveries failed");
@@ -169,6 +182,7 @@ export class NotificationDispatcher {
           successCount,
           failureCount,
           deferredCount,
+          queuedCount,
         };
       },
       { parent: options.parentSpan, kind: "PRODUCER" }
@@ -230,6 +244,66 @@ export class NotificationDispatcher {
       await this.store.recordDeliverySuccess(sub.id);
     }
     return delivered;
+  }
+
+  /**
+   * Sends every scheduled digest that is due at `nowMs`. Call it from a
+   * periodic tick (any cadence up to one minute is fine). Each due
+   * subscription receives at most one digest per call, covering everything
+   * buffered since its last digest; its schedule then jumps to the next future
+   * period. A worker that was down across several periods therefore sends one
+   * overdue digest on recovery, not a burst. Periods with nothing buffered are
+   * marked served without sending an empty email.
+   */
+  async flushDueDigests(nowMs: number = Date.now()): Promise<{
+    dueCount: number;
+    deliveredCount: number;
+    failedCount: number;
+    emptyCount: number;
+  }> {
+    const due = await this.store.findDueDigestSubscriptions(nowMs);
+    let deliveredCount = 0;
+    let failedCount = 0;
+    let emptyCount = 0;
+
+    for (const sub of due) {
+      const schedule = digestScheduleOf(sub);
+      if (!schedule) continue;
+      const periodAtMs = previousDigestAt(nowMs, schedule);
+      const events = await this.store.takeDigestEvents(sub.id);
+
+      if (events.length === 0) {
+        emptyCount++;
+        await this.store.markDigestServed(sub.id, periodAtMs, nowMs);
+        continue;
+      }
+
+      const notification: OutgoingNotification = {
+        id: `notif_${randomBytes(12).toString("hex")}`,
+        idempotencyKey: `digest:${sub.id}:${digestPeriodKey(periodAtMs, schedule)}`,
+        subscriptionId: sub.id,
+        address: sub.address,
+        channel: sub.channel,
+        event: events[events.length - 1],
+        digestEvents: events,
+        config: { ...sub.config },
+        attempt: 0,
+        createdAt: Math.floor(nowMs / 1000),
+      };
+
+      const delivered = await this.deliverWithRetry(notification);
+      if (delivered) {
+        deliveredCount++;
+        await this.store.recordDeliverySuccess(sub.id);
+      } else {
+        failedCount++;
+        // Keep the events for the next period rather than dropping them.
+        await this.store.restoreDigestEvents(sub.id, events);
+      }
+      await this.store.markDigestServed(sub.id, periodAtMs, nowMs);
+    }
+
+    return { dueCount: due.length, deliveredCount, failedCount, emptyCount };
   }
 
   /**
