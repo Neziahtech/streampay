@@ -4,6 +4,7 @@ import { useState, useId } from "react";
 import Link from "next/link";
 import { streamedAt, computeVestingAccrual } from "@/lib/oracle";
 import TemplatePreflightPanel from "@/components/TemplatePreflightPanel";
+import FxSlippageGuardPanel from "@/components/FxSlippageGuardPanel";
 
 interface SegmentInput {
   duration: number;
@@ -473,6 +474,9 @@ export default function SimulatorPage() {
 
       {/* Template validation + policy preflight (#793), live policy read */}
       <TemplatePreflightPanel />
+
+      {/* FX slippage guard simulator (#801) */}
+      <FxSlippageGuardPanel />
     </main>
   );
 }

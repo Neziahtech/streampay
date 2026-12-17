@@ -21,6 +21,7 @@ import {
 import { fetchStreamsFor } from "../../lib/stellar";
 import { useT } from "../../lib/i18n/provider";
 import EmptyState from "../../components/EmptyState";
+import TemplateAnalyticsPanel from "../../components/TemplateAnalyticsPanel";
 
 // Lazy-loaded chart components.
 const TimeSeriesChart = lazy(() => import("../../components/charts/TimeSeriesChart"));
@@ -210,6 +211,9 @@ export default function AnalyticsPage() {
           </Suspense>
         </section>
       )}
+
+      {/* Template adoption & outcome aggregates (#795) */}
+      <TemplateAnalyticsPanel />
 
       {/* Data-source notice */}
       {staleNote && (
