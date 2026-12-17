@@ -9,7 +9,8 @@ export type StreamEventType =
   | "liveness"    // TTL Sentinel warning/critical cliff alert
   | "cancel"      // Stream was cancelled
   | "created"     // New stream created
-  | "topped_up";  // Additional funds deposited into stream
+  | "topped_up"   // Additional funds deposited into stream
+  | "payroll_funding_shortfall"; // Upcoming payroll run lacks funding for an asset (#857)
 
 export type NotificationDigestOption = "instant" | "hourly_digest" | "daily_digest";
 

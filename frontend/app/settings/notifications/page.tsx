@@ -391,6 +391,14 @@ export default function NotificationsSettingsPage() {
                 />
                 Cancellations
               </label>
+              <label style={{ textTransform: "none", display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={selectedEvents.includes("payroll_funding_shortfall")}
+                  onChange={() => toggleEvent("payroll_funding_shortfall")}
+                />
+                Payroll funding shortfalls
+              </label>
             </div>
 
             <label htmlFor="digest-select">Frequency / Digest</label>

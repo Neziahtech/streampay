@@ -27,6 +27,7 @@ import {
 } from "@/lib/template-clone";
 import { readApprovedTemplateAction, readAssetPreflightAction } from "@/app/actions";
 import type { StreamView } from "@/lib/stream-types";
+import PayrollFundingPanel from "@/components/PayrollFundingPanel";
 
 const ROSTER_PLACEHOLDER =
   "id,displayName,payoutAddress,assetId,salaryPerPeriod,periodSeconds,department,startDate,endDate,status";
@@ -355,6 +356,12 @@ export default function PayrollPlanningPanel({
         </div>
       )}
       {message && <p role="status">{message}</p>}
+
+      <PayrollFundingPanel
+        address={address}
+        roster={draftRun && pendingRoster ? pendingRoster : stored}
+        rosterVersion={rosterVersion}
+      />
 
       {forecast && (
         <div>

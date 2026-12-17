@@ -3,3 +3,4 @@ export * from "./challenge";
 export * from "./store";
 export * from "./notifiers";
 export * from "./dispatcher";
+export * from "./funding-alerts";
