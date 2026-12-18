@@ -10,6 +10,12 @@ interface: they are only ever appended to, never renumbered or reused.
 ## [Unreleased]
 
 ### Added
+- CI: `stream-admin` Wasm size gate (#833). `scripts/wasm-size-gate.mjs`
+  measures both deployed Wasms in one size/budget/headroom table, fails when
+  either artifact is missing or over budget, and enforces the 104 KB
+  (106,496 B) admin budget alongside the unchanged 127 KB core gate;
+  `.github/workflows/ci.yml` wires the admin build and gate. Rationale and
+  re-baseline steps are in `docs/WASM_SIZE.md`.
 - Reference K-of-N multisig, `contracts/multisig` (`streampay-multisig`) (#50):
   an ed25519 custom account (`__check_auth`) plus an on-chain
   propose / approve / revoke / execute flow with per-function thresholds (e.g.
