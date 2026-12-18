@@ -682,7 +682,7 @@ export default function NotificationsSettingsPage() {
             </div>
             {channel === "email" && digest !== "instant" ? (
               <>
-                <label htmlFor="digest-timezone">Digest Time Zone</label>
+                <label htmlFor="digest-timezone">{t("notifications.digestTimeZone")}</label>
                 <select
                   id="digest-timezone"
                   value={timeZone}
@@ -697,7 +697,7 @@ export default function NotificationsSettingsPage() {
 
                 {digest === "daily_digest" ? (
                   <>
-                    <label htmlFor="digest-hour">Send Daily Digest At (local time)</label>
+                    <label htmlFor="digest-hour">{t("notifications.digestHour")}</label>
                     <select
                       id="digest-hour"
                       value={String(digestHourLocal)}
@@ -713,13 +713,7 @@ export default function NotificationsSettingsPage() {
                 ) : null}
 
                 <p id="digest-schedule-help" className="muted" style={{ fontSize: 12, margin: "4px 0 12px 0" }}>
-                  Digests follow your local clock in the selected time zone, including daylight-saving
-                  changes. Hourly digests go out at the top of each local hour (for example :30 UTC in
-                  India). If your chosen hour is skipped when clocks spring forward, the digest goes out
-                  once at the first valid time after the jump; when clocks fall back and the hour repeats,
-                  it goes out once, not twice. Changing the time zone never re-sends or skips the current
-                  period, and after downtime any overdue digest is sent once, not in a burst. Periods with
-                  no events send nothing.
+                  {t("notifications.digestScheduleHelp")}
                 </p>
               </>
             ) : null}
