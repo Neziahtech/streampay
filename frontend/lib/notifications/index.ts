@@ -6,3 +6,4 @@ export * from "./challenge.ts";
 export * from "./destination-verify.ts";
 export * from "./quiet-hours.ts";
 export * from "./digest-schedule.ts";
+export * from "./digest-ticker.ts";

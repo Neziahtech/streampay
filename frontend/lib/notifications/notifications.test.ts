@@ -6,7 +6,12 @@ import {
   verifySignatureChallenge,
   checkRateLimit,
 } from "./challenge.ts";
-import { SubscriptionStore } from "./store.ts";
+import {
+  SubscriptionStore,
+  DIGEST_BUFFER_MAX_EVENTS,
+  DIGEST_EVENT_MAX_AGE_MS,
+  DIGEST_RETRY_BASE_MS,
+} from "./store.ts";
 import {
   WebhookNotifier,
   EmailNotifier,
@@ -769,6 +774,167 @@ describe("Notifications System", () => {
       const retried = await dispatcher.flushDueDigests(at("2026-06-01T11:30:00Z"));
       assert.equal(retried.deliveredCount, 1);
       assert.equal(await store.pendingDigestCount(sub.id), 0);
+    });
+
+    const scheduledSub = (address: string, nowMs: number, digest: "daily_digest" | "hourly_digest" = "daily_digest") =>
+      store.addSubscription(
+        {
+          address,
+          channel: "email",
+          config: { email: { email: `${address}@example.com`, digest } },
+          eventTypes: ["claim"],
+          digest,
+          timeZone: "America/New_York",
+          digestHourLocal: 9,
+        },
+        nowMs
+      );
+
+    it("delivers buffered events at once when the time zone is cleared (buffer -> opt-out)", async () => {
+      const address = "GBZ...OPTOUT";
+      const sink = new MockSinkNotifier("email");
+      const dispatcher = new NotificationDispatcher(store, fastRetry);
+      dispatcher.registerNotifier(sink);
+      const t0 = at("2026-06-01T12:00:00Z");
+      const sub = await scheduledSub(address, t0);
+
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_o1", address, 1_780_310_000));
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_o2", address, 1_780_310_100));
+      assert.equal(await store.pendingDigestCount(sub.id), 2);
+
+      const cleared = await store.updateDigestSchedule(sub.id, address, { timeZone: null }, t0 + 60_000);
+      assert.equal(cleared!.nextDigestAt, undefined);
+      // Still buffered, and reported due immediately rather than stranded.
+      assert.deepEqual((await store.findDueDigestSubscriptions(t0 + 60_000)).map((s) => s.id), [sub.id]);
+
+      assert.equal(await dispatcher.flushPendingDigest(sub.id, t0 + 60_000), "delivered");
+      assert.equal(sink.delivered.length, 1);
+      assert.deepEqual(sink.delivered[0].digestEvents?.map((e) => e.id), ["evt_o1", "evt_o2"]);
+      assert.match(sink.delivered[0].idempotencyKey, new RegExp(`^digest:${sub.id}:flush:[0-9a-f]{16}$`));
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
+
+      // Per-event delivery from now on; re-enabling a schedule surfaces nothing stale.
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_o3", address, 1_780_310_200));
+      assert.equal(sink.delivered.length, 2);
+      assert.equal(sink.delivered[1].digestEvents, undefined);
+      await store.updateDigestSchedule(sub.id, address, { timeZone: "America/New_York" }, t0 + 120_000);
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
+      assert.deepEqual(store.getDigestDropLog(), []);
+    });
+
+    it("switching to instant sends the leftover buffer on the next tick", async () => {
+      const address = "GBZ...INSTANT";
+      const sink = new MockSinkNotifier("email");
+      const dispatcher = new NotificationDispatcher(store, fastRetry);
+      dispatcher.registerNotifier(sink);
+      const t0 = at("2026-06-01T12:00:00Z");
+      const sub = await scheduledSub(address, t0);
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_i1", address, 1_780_310_000));
+
+      await store.updateDigestSchedule(sub.id, address, { digest: "instant" }, t0 + 1_000);
+      const flushed = await dispatcher.flushDueDigests(t0 + 2_000);
+      assert.equal(flushed.deliveredCount, 1);
+      assert.deepEqual(sink.delivered[0].digestEvents?.map((e) => e.id), ["evt_i1"]);
+      assert.equal((await dispatcher.flushDueDigests(t0 + 3_000)).dueCount, 0);
+    });
+
+    it("an opt-out whose delivery fails is retried with backoff until it succeeds", async () => {
+      const address = "GBZ...OPTFAIL";
+      const sink = new MockSinkNotifier("email");
+      sink.failAttempts = 2;
+      const dispatcher = new NotificationDispatcher(store, fastRetry);
+      dispatcher.registerNotifier(sink);
+      const t0 = at("2026-06-01T12:00:00Z");
+      const sub = await scheduledSub(address, t0);
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_r1", address, 1_780_310_000));
+      await store.updateDigestSchedule(sub.id, address, { timeZone: null }, t0);
+
+      assert.equal(await dispatcher.flushPendingDigest(sub.id, t0), "failed");
+      assert.equal(await store.pendingDigestCount(sub.id), 1);
+      let [after] = await store.getSubscriptionsForAddress(address);
+      assert.equal(after.digestRetryAt, Math.floor((t0 + DIGEST_RETRY_BASE_MS) / 1000));
+
+      // Not retried before the backoff elapses.
+      assert.equal((await dispatcher.flushDueDigests(t0 + DIGEST_RETRY_BASE_MS - 1_000)).dueCount, 0);
+      const second = await dispatcher.flushDueDigests(t0 + DIGEST_RETRY_BASE_MS);
+      assert.equal(second.failedCount, 1);
+      [after] = await store.getSubscriptionsForAddress(address);
+      // Backoff doubles.
+      assert.equal(after.digestRetryAt, Math.floor((t0 + 3 * DIGEST_RETRY_BASE_MS) / 1000));
+
+      const third = await dispatcher.flushDueDigests(t0 + 3 * DIGEST_RETRY_BASE_MS);
+      assert.equal(third.deliveredCount, 1);
+      assert.deepEqual(sink.delivered[0].digestEvents?.map((e) => e.id), ["evt_r1"]);
+      [after] = await store.getSubscriptionsForAddress(address);
+      assert.equal(after.digestRetryAt, undefined);
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
+    });
+
+    it("retries a failed scheduled digest before the next period, keeping its idempotency key", async () => {
+      const address = "GBZ...RETRYKEY";
+      const sink = new MockSinkNotifier("email");
+      sink.failAttempts = 1;
+      const dispatcher = new NotificationDispatcher(store, fastRetry);
+      dispatcher.registerNotifier(sink);
+      const sub = await scheduledSub(address, at("2026-06-01T12:00:00Z"));
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_k1", address, 1_780_310_000));
+
+      const fire = at("2026-06-01T13:00:00Z"); // 09:00 New York
+      assert.equal((await dispatcher.flushDueDigests(fire)).failedCount, 1);
+      const retried = await dispatcher.flushDueDigests(fire + DIGEST_RETRY_BASE_MS);
+      assert.equal(retried.deliveredCount, 1);
+      assert.equal(sink.delivered[0].idempotencyKey, `digest:${sub.id}:2026-06-01`);
+      const [after] = await store.getSubscriptionsForAddress(address);
+      assert.equal(iso(after.nextDigestAt! * 1000), "2026-06-02T13:00:00Z");
+    });
+
+    it("expires undeliverable buffered events with a drop record instead of losing them silently", async () => {
+      const address = "GBZ...EXPIRE";
+      const sink = new MockSinkNotifier("email");
+      const dispatcher = new NotificationDispatcher(store, fastRetry);
+      dispatcher.registerNotifier(sink);
+      const t0 = at("2026-06-01T12:00:00Z");
+      const sub = await scheduledSub(address, t0);
+      mock.timers.enable({ apis: ["Date"], now: t0 });
+      await dispatcher.dispatchStreamEvent(digestEvent("evt_x1", address, 1_780_310_000));
+      // The user pauses the channel; nothing can be delivered while paused.
+      await store.updateStatus(sub.id, address, "paused");
+
+      assert.equal((await dispatcher.flushDueDigests(t0 + DIGEST_EVENT_MAX_AGE_MS)).expiredCount, 0);
+      const swept = await dispatcher.flushDueDigests(t0 + DIGEST_EVENT_MAX_AGE_MS + 1);
+      assert.equal(swept.expiredCount, 1);
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
+      assert.equal(sink.delivered.length, 0);
+
+      const log = store.getDigestDropLog();
+      assert.equal(log.length, 1);
+      assert.deepEqual(
+        { ...log[0], at: undefined },
+        { subscriptionId: sub.id, address, reason: "expired", eventIds: ["evt_x1"], at: undefined }
+      );
+      const [after] = await store.getSubscriptionsForAddress(address);
+      assert.equal(after.droppedDigestEvents, 1);
+      assert.equal(after.lastDigestDrop?.reason, "expired");
+    });
+
+    it("records buffer overflow and subscription removal drops", async () => {
+      const address = "GBZ...OVERFLOW";
+      const t0 = at("2026-06-01T12:00:00Z");
+      const sub = await scheduledSub(address, t0);
+      for (let i = 0; i <= DIGEST_BUFFER_MAX_EVENTS; i++) {
+        await store.enqueueDigestEvent(sub.id, digestEvent(`evt_ov${i}`, address, 1_780_310_000 + i), t0);
+      }
+      assert.equal(await store.pendingDigestCount(sub.id), DIGEST_BUFFER_MAX_EVENTS);
+      let log = store.getDigestDropLog();
+      assert.equal(log.length, 1);
+      assert.equal(log[0].reason, "buffer_overflow");
+      assert.deepEqual(log[0].eventIds, ["evt_ov0"]);
+
+      assert.equal(await store.removeSubscription(sub.id, address), true);
+      log = store.getDigestDropLog();
+      assert.equal(log.length, 2);
+      assert.equal(log[1].reason, "subscription_removed");
+      assert.equal(log[1].eventIds.length, DIGEST_BUFFER_MAX_EVENTS);
     });
 
     it("rejects invalid time zones at the store boundary", async () => {

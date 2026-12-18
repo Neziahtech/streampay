@@ -111,6 +111,16 @@ export interface Subscription {
   nextDigestAt?: number;
   /** Unix seconds of the scheduled fire time of the last served digest period. */
   lastDigestPeriodAt?: number;
+  /** Consecutive failed digest deliveries; cleared on success. */
+  digestFailures?: number;
+  /** Unix seconds when a failed digest is retried. */
+  digestRetryAt?: number;
+  /** Unix seconds of the period a pending retry belongs to (keeps its idempotency key). */
+  digestRetryPeriodAt?: number;
+  /** Total buffered digest events discarded (expired or over the buffer cap). */
+  droppedDigestEvents?: number;
+  /** The most recent discard of buffered digest events. */
+  lastDigestDrop?: { reason: string; count: number; at: number };
   createdAt: number;
   updatedAt: number;
 }

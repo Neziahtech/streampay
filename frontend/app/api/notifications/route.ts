@@ -53,6 +53,9 @@ function requireAddressAuth(body: {
   return null;
 }
 
+const EMAIL_ONLY_SCHEDULE_ERROR =
+  "timeZone and digestHourLocal apply to email digests only.";
+
 const DIGEST_OPTIONS: readonly NotificationDigestOption[] = ["instant", "hourly_digest", "daily_digest"];
 
 type DigestFieldsResult =
@@ -162,6 +165,9 @@ export async function POST(req: Request) {
       const digestFields = parseDigestFields(body, { allowNullTimeZone: false });
       if (!digestFields.ok) {
         return NextResponse.json({ error: digestFields.error }, { status: 400 });
+      }
+      if (channel !== "email" && (digestFields.timeZone !== undefined || digestFields.digestHourLocal !== undefined)) {
+        return NextResponse.json({ error: EMAIL_ONLY_SCHEDULE_ERROR }, { status: 400 });
       }
 
       // 1. Verify ed25519 signature & unexpired challenge
@@ -370,23 +376,59 @@ export async function POST(req: Request) {
 }
 
 /**
- * Updates a subscription's digest schedule: `{ id, address, digest?, timeZone?,
- * digestHourLocal? }`. `timeZone: null` reverts to per-event delivery timing.
+ * Updates a subscription's digest schedule:
+ * `{ id, address, challengeText, signature, digest?, timeZone?, digestHourLocal? }`.
+ *
+ * Authenticated like `subscribe`: the caller signs a fresh challenge (from
+ * `action: "challenge"`) with the wallet for `address`, which proves they
+ * control it, and the subscription must belong to that address. The challenge
+ * nonce is single-use, so a captured request cannot be replayed.
+ *
+ * `timeZone: null` or `digest: "instant"` removes the schedule; anything still
+ * buffered for it is delivered straight away (and retried by the digest
+ * ticker if that delivery fails) rather than left stranded.
  */
 export async function PATCH(req: Request) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
-    const { id, address } = body;
+    const { id, address, challengeText, signature } = body;
     if (typeof id !== "string" || typeof address !== "string" || !id || !address) {
       return NextResponse.json({ error: "Missing id or address parameter" }, { status: 400 });
+    }
+
+    if (typeof challengeText !== "string" || typeof signature !== "string" || !challengeText || !signature) {
+      return NextResponse.json(
+        { error: "Authentication required: sign a challenge for this address (challengeText, signature)." },
+        { status: 401 }
+      );
+    }
+    const verification = verifySignatureChallenge(challengeText, signature, address);
+    if (!verification.valid) {
+      return NextResponse.json(
+        { error: `Address verification failed: ${verification.reason}` },
+        { status: 401 }
+      );
+    }
+
+    const owned = (await defaultSubscriptionStore.getSubscriptionsForAddress(address)).find(
+      (s) => s.id === id
+    );
+    if (!owned) {
+      return NextResponse.json({ error: "Subscription not found or unauthorized" }, { status: 404 });
     }
 
     const digestFields = parseDigestFields(body, { allowNullTimeZone: true });
     if (!digestFields.ok) {
       return NextResponse.json({ error: digestFields.error }, { status: 400 });
     }
+    if (
+      owned.channel !== "email" &&
+      (typeof digestFields.timeZone === "string" || digestFields.digestHourLocal !== undefined)
+    ) {
+      return NextResponse.json({ error: EMAIL_ONLY_SCHEDULE_ERROR }, { status: 400 });
+    }
 
-    const subscription = await defaultSubscriptionStore.updateDigestSchedule(id, address, {
+    let subscription = await defaultSubscriptionStore.updateDigestSchedule(id, address, {
       ...(digestFields.digest !== undefined ? { digest: digestFields.digest } : {}),
       ...(digestFields.timeZone !== undefined ? { timeZone: digestFields.timeZone } : {}),
       ...(digestFields.digestHourLocal !== undefined
@@ -396,7 +438,20 @@ export async function PATCH(req: Request) {
     if (!subscription) {
       return NextResponse.json({ error: "Subscription not found or unauthorized" }, { status: 404 });
     }
-    return NextResponse.json({ subscription });
+
+    // Schedule removed: deliver anything still buffered now instead of stranding it.
+    let pendingDigest: string | undefined;
+    if (subscription.nextDigestAt === undefined) {
+      pendingDigest = await defaultDispatcher.flushPendingDigest(id);
+      subscription =
+        (await defaultSubscriptionStore.getSubscriptionsForAddress(address)).find((s) => s.id === id) ??
+        subscription;
+    }
+
+    return NextResponse.json({
+      subscription,
+      ...(pendingDigest && pendingDigest !== "empty" ? { pendingDigest } : {}),
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Internal error" },
