@@ -36,6 +36,7 @@ const acct = (withLine: boolean, authorized = true, authRequired = false): Accou
 function deps(over: Partial<AssistantDeps> = {}): AssistantDeps {
   return {
     readAssetName: async () => `USDC:${ISSUER}`,
+    contractIdFor: () => TOKEN,
     fetchAccount: async () => acct(false),
     buildChangeTrust: vi.fn(async () => "UNSIGNED"),
     submit: vi.fn(async () => ({ ok: true as const })),
@@ -68,6 +69,14 @@ describe("checkTrustline", () => {
       const s = await checkTrustline(deps({ readAssetName: async () => name }), { token: TOKEN, address: USER });
       expect(s.kind).toBe("not-applicable");
     }
+  });
+  it("does not trust a spoofed name: a contract that is not the real SAC is unverified", async () => {
+    const d = deps({ contractIdFor: () => "CREALSAC" });
+    expect(await checkTrustline(d, { token: "CSPOOF", address: USER })).toEqual({ kind: "unverified" });
+  });
+  it("is unverified when the SAC id cannot be derived", async () => {
+    const d = deps({ contractIdFor: () => { throw new Error("bad"); } });
+    expect(await checkTrustline(d, { token: TOKEN, address: USER })).toEqual({ kind: "unverified" });
   });
   it("is unverified (not blocking) when reads fail", async () => {
     const s = await checkTrustline(deps({ fetchAccount: async () => { throw new Error("x"); } }), { token: TOKEN, address: USER });
