@@ -3,8 +3,9 @@ VECTORS_BUILDER := vectors/builder
 TS_DIR := typescript
 RUST_DIR := rust
 PYTHON_DIR := python
+JAVA_DIR := java
 
-.PHONY: help spec generate check check-spec vectors test test-python test-rust publish-dry-run clean conformance conformance-test conformance-live mobile-check mobile-bindings
+.PHONY: help spec generate check check-spec vectors test test-python test-rust test-java publish-dry-run clean conformance conformance-test conformance-live mobile-check mobile-bindings
 
 help:
 	@echo "spec              re-derive spec/streampay.spec.json + FINGERPRINT from the contract"
@@ -15,7 +16,8 @@ help:
 	@echo "test              TypeScript SDK: typecheck, build, tests (incl. vectors)"
 	@echo "test-python       Python SDK: install package + conformance/runtime tests"
 	@echo "test-rust         Rust SDK: conformance vectors + doctests"
-	@echo "conformance       TypeScript + Rust + Python decode every shared vector"
+	@echo "test-java         Java SDK: build, unit/vector tests, quickstart fixture"
+	@echo "conformance       TypeScript + Rust + Python + Java decode every shared vector"
 	@echo "publish-dry-run   npm pack --dry-run for the TypeScript SDK (no upload)"
 
 spec:
@@ -43,6 +45,9 @@ test-python:
 
 test-rust:
 	cd $(RUST_DIR) && cargo test
+
+test-java:
+	cd $(JAVA_DIR) && ./gradlew --no-daemon build
 
 conformance:
 	./conformance/run.sh

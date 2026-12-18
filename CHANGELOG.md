@@ -10,6 +10,19 @@ interface: they are only ever appended to, never renumbered or reused.
 ## [Unreleased]
 
 ### Added
+- Java SDK (`sdks/java/`, #817): Java 17 baseline (no preview features) with
+  a Gradle wrapper and zero third-party runtime dependencies. `emit_java.py`
+  generates typed model records, enums, union cases, event records, spec
+  metadata, the shared error catalog and core/admin operation classes under
+  the existing freshness gate. `StreamPayClient` covers core and
+  `StreamAdminClient` covers admin; read paths have `CompletableFuture`
+  variants. `i128`/`u128`/`u64` amounts use `BigInteger`; configurable
+  timeouts and retry backoff with `Retry-After`; typed `StreamPayException`
+  matches `sdks/spec/error-taxonomy.json`; unknown codes, event topics and
+  enum tags are forward-compatible; header/secret values never appear in
+  strings or errors. Shared conformance vectors run in Java tests and the
+  cross-SDK orchestrator; the README quickstart compiles and runs against
+  fixtures in CI. No Maven Central publishing (documented maintainer path).
 - Reference K-of-N multisig, `contracts/multisig` (`streampay-multisig`) (#50):
   an ed25519 custom account (`__check_auth`) plus an on-chain
   propose / approve / revoke / execute flow with per-function thresholds (e.g.

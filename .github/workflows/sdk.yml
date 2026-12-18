@@ -118,8 +118,36 @@ jobs:
       - name: npm pack dry run
         run: npm pack --dry-run
 
+  java:
+    name: Java SDK — build / tests / vectors / quickstart
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/java
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Generated clients are up to date
+        working-directory: .
+        run: python3 sdks/generator/generate.py --check
+
+      - name: Build, test and run quickstart against fixtures
+        run: ./gradlew --no-daemon build
+
   conformance:
-    name: Cross-SDK conformance — TypeScript / Rust / Python
+    name: Cross-SDK conformance — TypeScript / Rust / Python / Java
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -139,6 +167,13 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
       - name: Orchestrator lifecycle tests
         run: python3 -m unittest discover -s sdks/conformance -p "test_*.py" -v
 
@@ -148,6 +183,10 @@ jobs:
 
       - name: Build Rust decoder
         run: cargo build --manifest-path sdks/rust/Cargo.toml --example conformance
+
+      - name: Build Java conformance runner
+        working-directory: sdks/java
+        run: ./gradlew --no-daemon classes
 
       - name: Rust vector tests
         run: cargo test --manifest-path sdks/rust/Cargo.toml
@@ -159,7 +198,7 @@ jobs:
           PYTHONPATH: sdks/python
         run: python3 -m unittest discover -s sdks/python/tests -p "test_*.py" -v
 
-      - name: Three clients decode every vector identically
+      - name: All clients decode every vector identically
         run: python3 sdks/conformance/orchestrator.py --out sdks/conformance/out
 
       - name: Upload failure artifacts
