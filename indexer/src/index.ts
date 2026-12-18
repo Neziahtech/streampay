@@ -44,6 +44,7 @@ import { FEEDBACK_LABELS, type Detection, type FeedbackLabel, type Observation, 
 import { AnalyticsMetrics } from "./analytics/metrics.js";
 import { AnalyticsRefresher } from "./analytics/refresh.js";
 import { registerAnalyticsRoutes, type AnalyticsApiConfig } from "./analytics/api.js";
+import { registerAuditSearchRoutes } from "./audit/search.js";
 import { ANALYTICS_ENV, DEFAULT_ANALYTICS_CONFIG } from "./analytics/types.js";
 import { GrpcIndexerServer } from "./grpc/server.js";
 import { loadRotationConfig, rpcAuthHeaders } from "./secrets/config.js";
@@ -881,6 +882,14 @@ export function createApp(
   app.get("/api/outbox/stats", (_req, res) => res.json(store.outbox.stats()));
 
   if (analyticsApi) registerAnalyticsRoutes(app, store.analytics, analyticsApi);
+
+  // Audit log search (#869): bounded operator search over the event
+  // journal, with the analytics bearer token as the legacy credential and
+  // the same address redaction the history read paths apply.
+  registerAuditSearchRoutes(app, store, {
+    apiToken: analyticsApi?.apiToken,
+    redactAddresses: historyOptions?.redactAddresses ?? process.env.REDACT_ADDRESSES === "1",
+  });
 
   app.post("/api/outbox/flush", async (_req, res) => {
     if (!outboxDispatcher) return res.status(503).json({ error: "outbox dispatcher not configured" });
