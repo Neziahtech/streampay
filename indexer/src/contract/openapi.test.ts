@@ -21,6 +21,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,10 @@ import { decodeEvent } from "../decoder.js";
 import type { RpcEvent, Stream } from "../types.js";
 import { WasmPluginHost } from "../wasm/host.js";
 import { PluginDispatcher } from "../wasm/dispatcher.js";
+import { ReportLinkKeyring } from "../reports/links.js";
+import { ReportMetrics } from "../reports/metrics.js";
+import { ReportScheduler } from "../reports/scheduler.js";
+import { DEFAULT_REPORT_MAX_BUCKETS, DEFAULT_REPORT_MAX_BYTES, DEFAULT_REPORT_MAX_FILES } from "../reports/types.js";
 import { assertKnownKeywords, formatErrors, validateSchema, type JsonSchema } from "./validate.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -403,6 +408,8 @@ describe("indexer read-API routes conform to openapi.json", () => {
   let webhookEndpointId: string;
   let apiKeyPlaintext: string;
   let consumerId: string;
+  let reportStorageDir: string;
+  let reportDownloadPath: string;
 
   const proofConfig: ProofConfig = {
     networkPassphrase: Networks.TESTNET,
@@ -536,6 +543,48 @@ describe("indexer read-API routes conform to openapi.json", () => {
     );
     apiKeyPlaintext = seededKey.plaintext;
 
+    // Scheduled report download contract (#872): drain analytics and generate
+    // one report in a temp directory so Layer 3 validates both 200 and 403.
+    store.analytics.drain();
+    reportStorageDir = fs.mkdtempSync(path.join(os.tmpdir(), "streampay-openapi-reports-"));
+    const reportKeyring = new ReportLinkKeyring({
+      currentSecret: "placeholder-openapi-report-signing-secret-0123456789",
+    });
+    const reportMetrics = new ReportMetrics();
+    const reportScheduler = new ReportScheduler({
+      config: {
+        enabled: true,
+        scheduleId: "openapi-contract",
+        periodMs: 3_600_000,
+        tickMs: 60_000,
+        baseUrl: "http://127.0.0.1",
+        signingSecret: "placeholder-openapi-report-signing-secret-0123456789",
+        previousSigningSecret: null,
+        previousRetireAtMs: null,
+        rotationOverlapMs: 86_400_000,
+        linkTtlSeconds: 900,
+        linkSkewSeconds: 30,
+        storageDir: reportStorageDir,
+        maxFiles: DEFAULT_REPORT_MAX_FILES,
+        maxBytes: DEFAULT_REPORT_MAX_BYTES,
+        maxBuckets: DEFAULT_REPORT_MAX_BUCKETS,
+      },
+      analytics: store.analytics,
+      outbox: store.outbox,
+      reports: store.reports,
+      keyring: reportKeyring,
+      metrics: reportMetrics,
+    });
+    const generated = reportScheduler.runForPeriod(
+      Date.parse("2026-01-01T00:00:00Z"),
+      Date.parse("2026-01-01T01:00:00Z"),
+      Date.now(),
+    );
+    assert.equal(generated.outcome, "generated");
+    assert.ok(generated.downloadUrl);
+    const parsedReportUrl = new URL(generated.downloadUrl);
+    reportDownloadPath = parsedReportUrl.pathname + parsedReportUrl.search;
+
     const app = createApp(
       store,
       undefined,
@@ -552,6 +601,14 @@ describe("indexer read-API routes conform to openapi.json", () => {
       undefined,
       { enabled: false, adminToken: "contract-admin-token" },
       { signer: Keypair.random(), networkPassphrase: Networks.TESTNET, contractIds: [contractId] },
+      undefined,
+      {
+        store: store.reports,
+        keyring: reportKeyring,
+        metrics: reportMetrics,
+        storageDir: reportStorageDir,
+        skewSeconds: 30,
+      },
     );
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -565,6 +622,7 @@ describe("indexer read-API routes conform to openapi.json", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     store?.close();
+    if (reportStorageDir) fs.rmSync(reportStorageDir, { recursive: true, force: true });
   });
 
   it("GET /health", async () => {
@@ -843,7 +901,7 @@ describe("indexer read-API routes conform to openapi.json", () => {
       operatorServer.closeAllConnections?.();
       await new Promise<void>((resolve) => operatorServer.close(() => resolve()));
     }
-});
+  });
 
   it("exercises #810 webhook self-service and #813 integration endpoints", async () => {
     const keysList = await request(baseUrl, `/api/webhooks/endpoints/${webhookEndpointId}/keys`);
@@ -906,6 +964,18 @@ describe("indexer read-API routes conform to openapi.json", () => {
     }
     assert.ok(seen.has("evt_poll_1004"), "polling never reached events past the oldest 1000");
     assert.ok(seen.size >= 1005);
+  });
+
+  it("GET /api/reports/:reportId/download", async () => {
+    const valid = await request(baseUrl, reportDownloadPath);
+    assert.equal(valid.status, 200);
+    assertResponse("downloadScheduledReport", valid.status, valid.json);
+    assert.equal(valid.json.schema, "streampay.operator-period-summary/v1");
+
+    const invalid = await request(baseUrl, "/api/reports/rpt_000000000000000000000000/download?exp=1&kid=0000000000000000&sig=" + "0".repeat(64));
+    assert.equal(invalid.status, 403);
+    assertResponse("downloadScheduledReport", invalid.status, invalid.json);
+    assert.equal(invalid.json.code, "invalid_or_expired_link");
   });
 
   it("exercises every documented operation", () => {

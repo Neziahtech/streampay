@@ -83,6 +83,11 @@ import {
   buildAuditBundle,
   decodeAuditCursor,
 } from "./audit/audit-export.js";
+import { loadReportConfig } from "./reports/config.js";
+import { ReportLinkKeyring } from "./reports/links.js";
+import { ReportMetrics } from "./reports/metrics.js";
+import { ReportScheduler } from "./reports/scheduler.js";
+import { registerReportRoutes, type ReportsApiConfig } from "./reports/api.js";
 
 /** Express types a path parameter as `string | string[]`; routes take one id. */
 function routeId(req: express.Request, name = "id"): string {
@@ -351,7 +356,8 @@ export function createApp(
   analyticsApi?: AnalyticsApiConfig,
   apiKeysApi?: ApiKeysApiConfig,
   auditExport?: AuditExportConfig,
-  payslipApi?: PayslipApiConfig
+  payslipApi?: PayslipApiConfig,
+  reportsApi?: ReportsApiConfig
 ): express.Express {
   // Before the upstream transports were added, slots 8–10 held the webhook,
   // anomaly and analytics configs. Recognise those shapes while retaining the
@@ -918,6 +924,7 @@ export function createApp(
     apiToken: analyticsApi?.apiToken,
     redactAddresses: historyOptions?.redactAddresses ?? process.env.REDACT_ADDRESSES === "1",
   });
+  if (reportsApi) registerReportRoutes(app, reportsApi);
 
   app.post("/api/outbox/flush", async (_req, res) => {
     if (!outboxDispatcher) return res.status(503).json({ error: "outbox dispatcher not configured" });
@@ -933,6 +940,7 @@ export function createApp(
     }
     if (anomalyApi) sections.push(anomalyApi.metrics.render().trimEnd());
     if (analyticsApi && analyticsApi.enabled !== false) sections.push(analyticsApi.metrics.render(store.analytics.snapshot()).trimEnd());
+    if (reportsApi) sections.push(reportsApi.metrics.render(reportsApi.store.storageSnapshot()).trimEnd());
     if (sections.length === 0) sections.push("# no metrics configured");
     res.setHeader("Content-Type", "text/plain; version=0.0.4");
     return res.send(`${sections.join("\n")}\n`);
@@ -2150,6 +2158,39 @@ export async function run(): Promise<void> {
   });
   outboxDispatcher.start();
 
+  // ── Scheduled operator period-summary reports (issue #872) ────────────────
+  // Off by default (`REPORT_ENABLED` unset). When enabled, generates periodic
+  // aggregate reports from materialized analytics views and delivers signed,
+  // expiring download links through the existing outbox/webhook path.
+  const reportConfig = loadReportConfig(process.env);
+  let reportScheduler: ReportScheduler | undefined;
+  let reportsApi: ReportsApiConfig | undefined;
+  if (reportConfig !== null) {
+    const reportKeyring = new ReportLinkKeyring({
+      currentSecret: reportConfig.signingSecret,
+      previousSecret: reportConfig.previousSigningSecret,
+      previousRetireAtMs: reportConfig.previousRetireAtMs,
+      overlapMs: reportConfig.rotationOverlapMs,
+    });
+    const reportMetrics = new ReportMetrics();
+    reportScheduler = new ReportScheduler({
+      config: reportConfig,
+      analytics: store.analytics,
+      outbox: store.outbox,
+      reports: store.reports,
+      keyring: reportKeyring,
+      metrics: reportMetrics,
+    });
+    reportScheduler.start();
+    reportsApi = {
+      store: store.reports,
+      keyring: reportKeyring,
+      metrics: reportMetrics,
+      storageDir: reportConfig.storageDir,
+      skewSeconds: reportConfig.linkSkewSeconds,
+    };
+  }
+
   // ── WASM plugin filters (#580) ──────────────────────────────────────────
   // Plugins run sandboxed per subscription; a runaway plugin falls back to
   // the raw stream (see src/wasm/). Redaction of delivered events is opt-in
@@ -2275,7 +2316,8 @@ export async function run(): Promise<void> {
         }
       : undefined,
     auditExport,
-    { networkPassphrase }
+    { networkPassphrase },
+    reportsApi
   );
   if (process.env.INDEXER_API_KEYS_ENABLED === "1" && !process.env.INDEXER_API_ADMIN_TOKEN?.trim()) {
     console.warn(
@@ -2340,6 +2382,7 @@ export async function run(): Promise<void> {
       retentionScheduler.stop();
       warehouseScheduler?.stop();
       analyticsRefresher.stop();
+      reportScheduler?.stop();
       server.close();
       // SSE streams never end on their own; without this `close()` would wait forever.
       server.closeAllConnections();

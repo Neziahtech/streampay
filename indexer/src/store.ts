@@ -13,6 +13,7 @@ import { AnomalyStore } from "./anomaly/store.js";
 import { AnalyticsStore, type AnalyticsOptions } from "./analytics/store.js";
 import { ApiKeyStore } from "./apikeys/store.js";
 import { RetentionManager, type RetentionConfig } from "./retention.js";
+import { ReportStore } from "./reports/store.js";
 import { globalIndexerTracer, traceCorrelationRegistry } from "./telemetry.js";
 
 export interface IngestSummary {
@@ -51,6 +52,8 @@ export class StreamStore extends EventEmitter {
   readonly apiKeys: ApiKeyStore;
   /** Offchain data retention, redaction, and erasure manager (#807). */
   readonly retention: RetentionManager;
+  /** Scheduled operator period-summary report metadata and storage (issue #872). */
+  readonly reports: ReportStore;
 
   constructor(path: string, options: StreamStoreOptions = {}) {
     super();
@@ -107,6 +110,7 @@ export class StreamStore extends EventEmitter {
     this.analytics = new AnalyticsStore(this.db, this.outbox, options.analytics ?? {});
     this.apiKeys = new ApiKeyStore(this.db);
     this.retention = new RetentionManager(this.db, options.retention ?? {});
+    this.reports = new ReportStore(this.db);
     this.allowNullStreamId();
   }
 
