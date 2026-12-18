@@ -26,6 +26,8 @@ export const COGNATE_KEYS = [
   // "Asset" is the word used in German UI copy, and "/s" is a unit symbol.
   "form.asset",
   "form.unitPerSecond",
+  "publicShare.streamTitle",
+  "publicShare.token",
 ] as const satisfies readonly MessageKey[];
 
 export const COGNATE_SET: ReadonlySet<string> = new Set(COGNATE_KEYS);

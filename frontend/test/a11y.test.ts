@@ -948,6 +948,7 @@ describe("route a11y coverage inventory (#842)", () => {
     "/governance": "console component has its own spec; page needs wallet/governance fixtures",
     "/passkey": "needs WebAuthn + toast-provider fixtures",
     "/pay/[ref]": "needs payment-ref param + chain fixtures",
+    "/share/[ref]": "needs share-ref param + chain fixtures; PublicStreamView has its own spec",
     "/settings/notifications": "needs Freighter signing + notifications API fixtures",
     "/settings/webhooks": "needs toast provider + webhooks API fixtures",
     "/simulator": "no render fixture yet",
