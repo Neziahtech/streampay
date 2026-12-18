@@ -61,6 +61,11 @@ import {
   buildAuditBundle,
   decodeAuditCursor,
 } from "./audit/audit-export.js";
+import { loadReportConfig } from "./reports/config.js";
+import { ReportLinkKeyring } from "./reports/links.js";
+import { ReportMetrics } from "./reports/metrics.js";
+import { ReportScheduler } from "./reports/scheduler.js";
+import { registerReportRoutes, type ReportsApiConfig } from "./reports/api.js";
 
 /** Express types a path parameter as `string | string[]`; routes take one id. */
 function routeId(req: express.Request, name = "id"): string {
@@ -328,7 +333,8 @@ export function createApp(
   anomalyApi?: AnomalyApiConfig,
   analyticsApi?: AnalyticsApiConfig,
   apiKeysApi?: ApiKeysApiConfig,
-  auditExport?: AuditExportConfig
+  auditExport?: AuditExportConfig,
+  reportsApi?: ReportsApiConfig
 ): express.Express {
   // Before the upstream transports were added, slots 8–10 held the webhook,
   // anomaly and analytics configs. Recognise those shapes while retaining the
@@ -881,6 +887,7 @@ export function createApp(
   app.get("/api/outbox/stats", (_req, res) => res.json(store.outbox.stats()));
 
   if (analyticsApi) registerAnalyticsRoutes(app, store.analytics, analyticsApi);
+  if (reportsApi) registerReportRoutes(app, reportsApi);
 
   app.post("/api/outbox/flush", async (_req, res) => {
     if (!outboxDispatcher) return res.status(503).json({ error: "outbox dispatcher not configured" });
@@ -896,6 +903,7 @@ export function createApp(
     }
     if (anomalyApi) sections.push(anomalyApi.metrics.render().trimEnd());
     if (analyticsApi && analyticsApi.enabled !== false) sections.push(analyticsApi.metrics.render(store.analytics.snapshot()).trimEnd());
+    if (reportsApi) sections.push(reportsApi.metrics.render(reportsApi.store.storageSnapshot()).trimEnd());
     if (sections.length === 0) sections.push("# no metrics configured");
     res.setHeader("Content-Type", "text/plain; version=0.0.4");
     return res.send(`${sections.join("\n")}\n`);
@@ -1679,6 +1687,39 @@ export async function run(): Promise<void> {
   });
   outboxDispatcher.start();
 
+  // ── Scheduled operator period-summary reports (issue #872) ────────────────
+  // Off by default (`REPORT_ENABLED` unset). When enabled, generates periodic
+  // aggregate reports from materialized analytics views and delivers signed,
+  // expiring download links through the existing outbox/webhook path.
+  const reportConfig = loadReportConfig(process.env);
+  let reportScheduler: ReportScheduler | undefined;
+  let reportsApi: ReportsApiConfig | undefined;
+  if (reportConfig !== null) {
+    const reportKeyring = new ReportLinkKeyring({
+      currentSecret: reportConfig.signingSecret,
+      previousSecret: reportConfig.previousSigningSecret,
+      previousRetireAtMs: reportConfig.previousRetireAtMs,
+      overlapMs: reportConfig.rotationOverlapMs,
+    });
+    const reportMetrics = new ReportMetrics();
+    reportScheduler = new ReportScheduler({
+      config: reportConfig,
+      analytics: store.analytics,
+      outbox: store.outbox,
+      reports: store.reports,
+      keyring: reportKeyring,
+      metrics: reportMetrics,
+    });
+    reportScheduler.start();
+    reportsApi = {
+      store: store.reports,
+      keyring: reportKeyring,
+      metrics: reportMetrics,
+      storageDir: reportConfig.storageDir,
+      skewSeconds: reportConfig.linkSkewSeconds,
+    };
+  }
+
   // ── WASM plugin filters (#580) ──────────────────────────────────────────
   // Plugins run sandboxed per subscription; a runaway plugin falls back to
   // the raw stream (see src/wasm/). Redaction of delivered events is opt-in
@@ -1800,7 +1841,8 @@ export async function run(): Promise<void> {
           defaultHourlyQuota: envInt("INDEXER_API_DEFAULT_HOURLY_QUOTA", 10_000),
         }
       : undefined,
-    auditExport
+    auditExport,
+    reportsApi
   );
   if (process.env.INDEXER_API_KEYS_ENABLED === "1" && !process.env.INDEXER_API_ADMIN_TOKEN?.trim()) {
     console.warn(
@@ -1863,6 +1905,7 @@ export async function run(): Promise<void> {
       shuttingDown = true;
       clearInterval(pollTimer);
       analyticsRefresher.stop();
+      reportScheduler?.stop();
       server.close();
       // SSE streams never end on their own; without this `close()` would wait forever.
       server.closeAllConnections();
