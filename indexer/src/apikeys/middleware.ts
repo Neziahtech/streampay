@@ -85,6 +85,10 @@ export function normalizePath(path: string): string {
 export function requiredScope(method: string, rawPath: string): ApiKeyScope | null {
   const path = normalizePath(rawPath);
   if (PUBLIC_ROUTES.some((route) => route.method === method && route.path === path)) return null;
+  // Signed report download links (#872) carry their own HMAC-signed expiring
+  // credential; only this exact GET route is exempt from API-key auth. Any
+  // other path under /api/reports/ falls through to operator:admin.
+  if (method === "GET" && /^\/api\/reports\/[^/]+\/download$/.test(path)) return null;
   if (path === "/api/keys" || path.startsWith("/api/keys/")) return "keys:admin";
   // Rebuild/refresh mutate analytics state; a read key must not reach them.
   if (path === "/api/analytics/rebuild" || path === "/api/analytics/refresh") return "analytics:admin";
@@ -123,6 +127,7 @@ const KNOWN_SEGMENTS: ReadonlySet<string> = new Set([
   "override", "promote",
   "webhooks", "deliveries", "dlq", "retry", "endpoints", "rotate-secret",
   "rotations", "test", "quota", "expire", "sla",
+  "reports", "download",
 ]);
 
 /**

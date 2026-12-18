@@ -12,6 +12,7 @@ import { WasmPluginRegistry } from "./wasm/registry.js";
 import { AnomalyStore } from "./anomaly/store.js";
 import { AnalyticsStore, type AnalyticsOptions } from "./analytics/store.js";
 import { ApiKeyStore } from "./apikeys/store.js";
+import { ReportStore } from "./reports/store.js";
 import { globalIndexerTracer, traceCorrelationRegistry } from "./telemetry.js";
 
 export interface IngestSummary {
@@ -46,6 +47,8 @@ export class StreamStore extends EventEmitter {
   readonly analytics: AnalyticsStore;
   /** Scoped API keys, usage metering and audit log (issue #811). */
   readonly apiKeys: ApiKeyStore;
+  /** Scheduled operator period-summary report metadata and storage (issue #872). */
+  readonly reports: ReportStore;
 
   constructor(path: string, options: StreamStoreOptions = {}) {
     super();
@@ -99,6 +102,7 @@ export class StreamStore extends EventEmitter {
     this.anomaly = new AnomalyStore(this.db);
     this.analytics = new AnalyticsStore(this.db, this.outbox, options.analytics ?? {});
     this.apiKeys = new ApiKeyStore(this.db);
+    this.reports = new ReportStore(this.db);
     this.allowNullStreamId();
   }
 
