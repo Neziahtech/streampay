@@ -1,18 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { isNativeXlm, type StreamView } from "@/lib/stellar";
-import { fetchAssetMeta, getCachedAssetMeta } from "@/lib/stellar";
+import {
+  NETWORK_LABEL,
+  RPC_URL,
+  fetchAssetMeta,
+  getCachedAssetMeta,
+  isNativeXlm,
+  readAvailable,
+  type StreamView,
+} from "@/lib/stellar";
+import { feeAt, type FeeSnapshot } from "@/lib/fee-stats";
+import { FeeObserver } from "@/lib/fee-observer";
 import { formatAmount } from "@/lib/format";
 import {
   buildDustSuggestions,
+  clampDustThreshold,
   DEFAULT_DUST_THRESHOLD,
+  DUST_PAGE_SIZE,
+  groupDustSuggestionsByAsset,
+  MAX_DUST_SUGGESTIONS,
+  MAX_DUST_THRESHOLD,
+  MIN_DUST_THRESHOLD,
   type DustSuggestion,
 } from "@/lib/dust-sweep";
 import {
-  isDustDismissed,
   dismissDustSuggestion,
-  clearDustDismissal,
+  isDustDismissed,
   snoozeDustSuggestion,
 } from "@/lib/storage";
 import { useWallet } from "@/lib/wallet-context";
@@ -22,222 +36,355 @@ const SNOOZE_OPTIONS: { label: string; ms: number }[] = [
   { label: "7 days", ms: 7 * 24 * 60 * 60 * 1000 },
   { label: "30 days", ms: 30 * 24 * 60 * 60 * 1000 },
 ];
+const FOREVER = "forever";
 
 export default function DustSweepPanel({
   streams,
   address,
-  onClaimAsset,
+  onClaim,
   feeStroops,
 }: {
   streams: StreamView[];
   address: string | null;
-  onClaimAsset?: (token: string, streamId: string) => void;
-  feeStroops?: number;
+  /** Called with the real stream id and exact claimable amount. */
+  onClaim?: (streamId: string, amount: bigint) => void | Promise<void>;
+  /** Optional fee override (stroops); omitted uses live fee stats. */
+  feeStroops?: number | null;
 }) {
   const { address: walletAddress } = useWallet();
   const acct = address ?? walletAddress ?? null;
+  const scope = acct ? `${NETWORK_LABEL}:${acct}` : null;
 
-  const [threshold, setThreshold] = useState<number>(Number(DEFAULT_DUST_THRESHOLD));
-  const [suggestions, setSuggestions] = useState<DustSuggestion[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [thresholdInput, setThresholdInput] = useState(
+    DEFAULT_DUST_THRESHOLD.toString()
+  );
+  const [result, setResult] = useState<{
+    scope: string;
+    items: DustSuggestion[];
+    capped: boolean;
+  }>({ scope: "", items: [], capped: false });
+  const [page, setPage] = useState(0);
   const [dismissedTick, setDismissedTick] = useState(0);
-  const [assetCodes, setAssetCodes] = useState<Record<string, string>>({});
+  const [feeState, setFeeState] = useState<{
+    scope: string;
+    stroops: number | null;
+  }>({ scope: "", stroops: null });
 
-  // recipient streams only
+  const threshold = useMemo(() => {
+    const trimmed = thresholdInput.trim();
+    if (trimmed === "") return DEFAULT_DUST_THRESHOLD;
+    try {
+      return clampDustThreshold(BigInt(trimmed));
+    } catch {
+      return DEFAULT_DUST_THRESHOLD;
+    }
+  }, [thresholdInput]);
+
+  // Recipient streams only, scoped to the connected account.
   const recipientStreams = useMemo(
-    () => streams.filter((s) => !acct || s.recipient === acct),
+    () => (acct ? streams.filter((s) => s.recipient === acct) : []),
     [streams, acct]
   );
 
   useEffect(() => {
-    if (!acct) {
-      const t = setTimeout(() => setSuggestions([]), 0);
-      return () => clearTimeout(t);
-    }
+    if (!acct || !scope) return;
+    const observer = new FeeObserver({
+      rpcUrl: RPC_URL,
+      onSnapshot: (snapshot: FeeSnapshot) => {
+        setFeeState({
+          scope,
+          stroops: feeAt(snapshot.soroban, "p50"),
+        });
+      },
+      onError: () => setFeeState({ scope, stroops: null }),
+    });
+    observer.start();
+    return () => observer.stop();
+  }, [acct, scope]);
+
+  const observedFee = scope && feeState.scope === scope ? feeState.stroops : null;
+  const effectiveFee = feeStroops !== undefined ? feeStroops : observedFee;
+
+  useEffect(() => {
+    if (!acct || !scope) return;
     let cancelled = false;
-    // Defer state updates out of the effect body to satisfy react-hooks lint rule.
-    const start = () => {
+
+    const run = async () => {
+      // Keep the first state update after an await boundary.
+      await Promise.resolve();
       if (cancelled) return;
-      setLoading(true);
-    };
-    setTimeout(start, 0);
-    (async () => {
-      await new Promise((r) => setTimeout(r, 0));
-      if (cancelled) return;
-      setLoading(true);
-      // fetch available per stream
-      const byAsset: Record<string, bigint> = {};
-      const representative: Record<string, string> = {};
-      await Promise.all(
-        recipientStreams.map(async (s) => {
+
+      const balances = await Promise.all(
+        recipientStreams.map(async (stream) => {
           try {
-            const { readAvailable } = await import("@/lib/stellar");
-            const avail = await readAvailable(s.id);
-            if (avail > 0n) {
-              byAsset[s.token] = (byAsset[s.token] ?? 0n) + avail;
-              if (!representative[s.token]) representative[s.token] = s.id;
-            }
+            return { stream, amount: await readAvailable(stream.id) };
           } catch {
-            // ignore
+            return null;
           }
         })
       );
       if (cancelled) return;
 
-      // fetch asset meta (best effort)
-      const codes: Record<string, string> = {};
+      const held = balances.filter(
+        (entry): entry is { stream: StreamView; amount: bigint } =>
+          entry !== null && entry.amount > 0n
+      );
+      const tokens = [...new Set(held.map((entry) => entry.stream.token))];
+      const metas = new Map<
+        string,
+        { code: string; decimals: number } | null
+      >();
       await Promise.all(
-        Object.keys(byAsset).map(async (token) => {
+        tokens.map(async (token) => {
           const cached = getCachedAssetMeta(token);
           if (cached) {
-            codes[token] = cached.code;
+            metas.set(token, cached);
             return;
           }
           try {
-            const meta = await fetchAssetMeta(token);
-            codes[token] = meta.code;
+            metas.set(token, await fetchAssetMeta(token));
           } catch {
-            codes[token] = "";
+            metas.set(token, null);
           }
         })
       );
       if (cancelled) return;
-      setAssetCodes(codes);
 
-      const inputs = Object.entries(byAsset).map(([token, amount]) => {
-        const meta = getCachedAssetMeta(token);
+      const entries = held.map(({ stream, amount }) => {
+        const meta = metas.get(stream.token) ?? null;
         return {
-          asset: token,
+          streamId: stream.id,
+          asset: stream.token,
           amount,
           meta: meta
             ? { code: meta.code, decimals: meta.decimals, unverified: false }
-            : codes[token]
-            ? { code: codes[token], decimals: 7, unverified: false }
-            : { code: undefined, decimals: 7, unverified: true },
+            : null,
         };
       });
 
-      const built = buildDustSuggestions(inputs, threshold, {
-        feeStroops: feeStroops,
+      const built = buildDustSuggestions(entries, threshold, {
+        feeStroops: effectiveFee,
       });
-      // filter dismissed
       const visible = built.filter(
-        (sg) => !isDustDismissed(acct, sg.asset)
+        (suggestion) => !isDustDismissed(acct, suggestion.asset)
       );
-      setSuggestions(visible);
-      setLoading(false);
-    })();
+      if (cancelled) return;
+      setResult({
+        scope,
+        items: visible,
+        capped: entries.length > MAX_DUST_SUGGESTIONS,
+      });
+      setPage(0);
+    };
+
+    void run();
     return () => {
       cancelled = true;
     };
-  }, [recipientStreams, acct, threshold, feeStroops, dismissedTick]);
+  }, [
+    recipientStreams,
+    acct,
+    scope,
+    threshold,
+    effectiveFee,
+    dismissedTick,
+  ]);
+
+  const current = scope && result.scope === scope ? result : null;
+  const suggestions = useMemo(() => current?.items ?? [], [current]);
+  const capped = current?.capped ?? false;
+  const loading = Boolean(acct) && current === null;
+
+  const groups = useMemo(
+    () => groupDustSuggestionsByAsset(suggestions),
+    [suggestions]
+  );
+  const totalPages = Math.max(1, Math.ceil(groups.length / DUST_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageGroups = groups.slice(
+    safePage * DUST_PAGE_SIZE,
+    (safePage + 1) * DUST_PAGE_SIZE
+  );
 
   if (!acct) {
     return null; // disconnected: no stale data
   }
 
   return (
-    <section className="card">
-      <h2>Dust suggestions</h2>
+    <section className="card" aria-labelledby="dust-suggestions-heading">
+      <h2 id="dust-suggestions-heading">Dust suggestions</h2>
       <p className="muted">
         Tiny residual balances across your stream assets. Suggestions only —
         nothing is moved automatically.
       </p>
       <div className="row">
-        <label htmlFor="dust-threshold">Dust threshold (smallest units)</label>
+        <label htmlFor="dust-threshold">Dust threshold (base units)</label>
         <input
           id="dust-threshold"
           type="number"
-          min={0}
-          value={threshold}
-          onChange={(e) => setThreshold(Number(e.target.value) || 0)}
+          min={Number(MIN_DUST_THRESHOLD)}
+          max={Number(MAX_DUST_THRESHOLD)}
+          step={1}
+          value={thresholdInput}
+          onChange={(e) => setThresholdInput(e.target.value)}
+          onBlur={() => setThresholdInput(threshold.toString())}
         />
       </div>
+      <p className="muted" style={{ fontSize: "0.8rem" }}>
+        Allowed range: {MIN_DUST_THRESHOLD.toString()} to{" "}
+        {MAX_DUST_THRESHOLD.toString()} base units (documented claim floor to
+        minimum stream deposit).
+      </p>
+
       {loading && <p className="muted">Loading balances…</p>}
       {!loading && suggestions.length === 0 && (
         <p className="muted">No dust balances found.</p>
       )}
       {!loading && suggestions.length > 0 && (
-        <ul>
-          {suggestions.map((sg) => {
-            const code = sg.code || assetCodes[sg.asset] || (isNativeXlm(sg.asset) ? "XLM" : "");
-            const decimals = sg.decimals ?? (isNativeXlm(sg.asset) ? 7 : 7);
-            const label = code
-              ? `${formatAmount(sg.amount, decimals)} ${code}`
-              : `${sg.amount.toString()} (unverified)`;
-            const repStream = recipientStreams.find((s) => s.token === sg.asset)?.id;
+        <>
+          {capped && (
+            <p className="muted">
+              Showing the top {suggestions.length} suggestions (capped at{" "}
+              {MAX_DUST_SUGGESTIONS}).
+            </p>
+          )}
+          {pageGroups.map((group) => {
+            const code =
+              group.code || (isNativeXlm(group.asset) ? "XLM" : "");
+            const heading = code || "Unverified asset";
             return (
-              <li key={sg.asset} style={{ marginBottom: "0.5rem" }}>
-                <div>
-                  <strong>{label}</strong>
-                  {sg.unverified && (
-                    <span className="muted"> · unverified asset</span>
-                  )}
-                </div>
-                <div className="muted">{sg.reason}</div>
-                {sg.estimatedFee != null && (
-                  <div className="muted">
-                    Estimated claim fee: {sg.estimatedFee} stroops
-                  </div>
-                )}
-                <div className="row">
-                  {onClaimAsset && repStream && (
-                    <button
-                      type="button"
-                      onClick={() => onClaimAsset(sg.asset, repStream)}
-                    >
-                      Claim
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      dismissDustSuggestion(acct, sg.asset, 24 * 60 * 60 * 1000);
-                      setDismissedTick((x) => x + 1);
-                    }}
-                  >
-                    Dismiss
-                  </button>
-                  <select
-                    aria-label="Snooze period"
-                    onChange={(e) => {
-                      const ms = Number(e.target.value);
-                      if (ms > 0) {
-                        snoozeDustSuggestion(acct, sg.asset, Date.now() + ms);
-                        setDismissedTick((x) => x + 1);
-                      }
-                    }}
-                    defaultValue=""
-                  >
-                    <option value="" disabled>
-                      Snooze…
-                    </option>
-                    {SNOOZE_OPTIONS.map((o) => (
-                      <option key={o.label} value={o.ms}>
-                        {o.label}
-                      </option>
-                    ))}
-                    <option value={String(Number.MAX_SAFE_INTEGER)}>Forever</option>
-                  </select>
-                  {isDustDismissed(acct, sg.asset) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearDustDismissal(acct, sg.asset);
-                        setDismissedTick((x) => x + 1);
-                      }}
-                    >
-                      Restore
-                    </button>
-                  )}
-                </div>
-              </li>
+              <div key={group.asset} style={{ marginBottom: "0.75rem" }}>
+                <h3>
+                  {heading}{" "}
+                  <span className="muted">
+                    total{" "}
+                    {code
+                      ? `${formatAmount(group.total, group.decimals ?? 7)} ${code}`
+                      : `${group.total.toString()} base units`}
+                  </span>
+                </h3>
+                <ul>
+                  {group.suggestions.map((suggestion) => {
+                    const rowCode =
+                      suggestion.code ||
+                      (isNativeXlm(suggestion.asset) ? "XLM" : "");
+                    const label = rowCode
+                      ? `${formatAmount(
+                          suggestion.amount,
+                          suggestion.decimals ?? 7
+                        )} ${rowCode}`
+                      : `${suggestion.amount.toString()} (unverified)`;
+                    return (
+                      <li
+                        key={suggestion.streamId || suggestion.asset}
+                        style={{ marginBottom: "0.5rem" }}
+                      >
+                        <div>
+                          <strong>{label}</strong>
+                          {suggestion.streamId && (
+                            <span className="muted">
+                              {" "}
+                              · stream #{suggestion.streamId}
+                            </span>
+                          )}
+                          {suggestion.unverified && (
+                            <span className="muted"> · unverified asset</span>
+                          )}
+                        </div>
+                        <div className="muted">{suggestion.reason}</div>
+                        {suggestion.estimatedFee !== null && (
+                          <div className="muted">
+                            Estimated fee: {suggestion.estimatedFee} stroops
+                          </div>
+                        )}
+                        <div className="row">
+                          {onClaim &&
+                            suggestion.action === "claim-now" &&
+                            suggestion.streamId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onClaim(
+                                    suggestion.streamId,
+                                    suggestion.amount
+                                  )
+                                }
+                                aria-label={`Claim ${label} from stream #${suggestion.streamId}`}
+                              >
+                                Claim
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              dismissDustSuggestion(
+                                acct,
+                                suggestion.asset,
+                                24 * 60 * 60 * 1000
+                              );
+                              setDismissedTick((x) => x + 1);
+                            }}
+                          >
+                            Dismiss
+                          </button>
+                          <select
+                            aria-label={`Snooze suggestion for ${label}`}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (!value) return;
+                              const until =
+                                value === FOREVER
+                                  ? Number.MAX_SAFE_INTEGER
+                                  : Date.now() + Number(value);
+                              snoozeDustSuggestion(acct, suggestion.asset, until);
+                              setDismissedTick((x) => x + 1);
+                            }}
+                            defaultValue=""
+                          >
+                            <option value="" disabled>
+                              Snooze…
+                            </option>
+                            {SNOOZE_OPTIONS.map((option) => (
+                              <option key={option.label} value={option.ms}>
+                                {option.label}
+                              </option>
+                            ))}
+                            <option value={FOREVER}>Forever</option>
+                          </select>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             );
           })}
-        </ul>
+          {totalPages > 1 && (
+            <div className="row">
+              <button
+                type="button"
+                disabled={safePage === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                Previous page
+              </button>
+              <span className="muted">
+                Page {safePage + 1} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages - 1}
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              >
+                Next page
+              </button>
+            </div>
+          )}
+        </>
       )}
       <p className="muted" style={{ fontSize: "0.8rem" }}>
-        Clicking Claim uses the existing claim flow and requires wallet signing.
+        Claiming uses the existing withdrawal flow for the exact stream and
+        amount shown. It requires an explicit wallet signature.
       </p>
     </section>
   );

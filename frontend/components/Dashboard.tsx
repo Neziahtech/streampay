@@ -266,11 +266,16 @@ export default function Dashboard() {
       <DustSweepPanel
         streams={streams}
         address={address}
-        onClaimAsset={async (token, id) => {
+        onClaim={async (id, amount) => {
           try {
-            const { withdrawMaxFromStream } = await import("@/lib/stellar");
-            const paid = await withdrawMaxFromStream(address!, id, signTransaction);
-            setStatus(`Claimed ${paid} units from stream #${id}.`);
+            const { withdrawFromStream } = await import("@/lib/stellar");
+            await withdrawFromStream(
+              address,
+              id,
+              amount.toString(),
+              signTransaction
+            );
+            setStatus(`Claimed ${amount.toString()} units from stream #${id}.`);
             await refresh(id);
           } catch (e) {
             setError(describeError(e));
