@@ -699,7 +699,20 @@ jobs:
           PYTHONPATH: sdks/python
         run: python3 -m unittest discover -s sdks/python/tests -p "test_*.py" -v
 
-      - name: "[sdk:conformance] Three clients decode every vector identically"
+      - name: "[sdk:conformance] Set up Java"
+        if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && steps.paths.outputs.sdk == 'true' }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: "[sdk:conformance] Build, test and run Java SDK quickstart"
+        if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && steps.paths.outputs.sdk == 'true' }}
+        working-directory: sdks/java
+        run: ./gradlew --no-daemon build
+
+      - name: "[sdk:conformance] All clients decode every vector identically"
         if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && steps.paths.outputs.sdk == 'true' }}
         run: python3 sdks/conformance/orchestrator.py --out sdks/conformance/out
 

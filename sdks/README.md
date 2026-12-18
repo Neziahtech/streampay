@@ -11,6 +11,7 @@ is derived from the contract's own sources.
 | TypeScript client | [`typescript/`](./typescript) (workspace / `npm pack` only, not on npm) | shipped |
 | Rust client (read-only) | [`rust/`](./rust) (crates.io workspace only, not published) | shipped |
 | Python clients | [`python/`](./python) (`streampay` + `streampay_readonly`, no third-party runtime dependency) | shipped |
+| Java client | [`java/`](./java) (Java 17+, no third-party runtime dependency, Gradle wrapper) | shipped |
 | Cross-SDK live conformance | [`conformance/`](./conformance) | shipped |
 | Mobile (UniFFI Kotlin/Swift) | [`mobile/`](./mobile) | shipped |
 
@@ -34,10 +35,12 @@ sdks/
   generator/emit_python.py        IR -> python/streampay/_generated.py
   generator/emit_python_readonly.py
                                   IR -> python/src/streampay/_generated.py
+  generator/emit_java.py          IR -> java/src/main/java/com/streampay/sdk/{generated,model}/
   typescript/                     generated bindings + runtime + tests
   rust/                           generated read-only crate + conformance decoder
   python/streampay/               main RPC client + vector decoder
   python/src/streampay/           generated read-only client, installed as streampay_readonly
+  java/                           generated Java models + hand-written runtime (Java 17+)
   conformance/                    orchestrator, live sandbox, lifecycle tests
   mobile/                         UniFFI UDL, Rust core, Kotlin/Swift smoke
   Makefile                        spec / check / vectors / rust / conformance
@@ -108,6 +111,7 @@ make -C sdks check         # guard + tests + "regeneration is a no-op"
 make -C sdks test          # TypeScript typecheck + tests, incl. every vector
 make -C sdks test-python   # install both Python clients + run their tests
 make -C sdks test-rust     # Rust conformance vectors + doctests
+make -C sdks test-java     # Java SDK: Gradle build, unit/vector tests, quickstart
 ```
 
 ## Rust client (read-only)
@@ -166,7 +170,7 @@ See [`vectors/README.md`](./vectors/README.md) for the format.
 
 Every client decodes the same `sdks/vectors/*.json` into one canonical JSON
 shape. [`conformance/orchestrator.py`](./conformance/orchestrator.py) runs the
-TypeScript, Rust and Python clients, requires each payload to match the
+TypeScript, Rust, Python and Java clients, requires each payload to match the
 recorded expectation **and** every other client, and pins any failure to
 `client`, `vector`, `ledger` and decoded contract error code:
 
@@ -179,7 +183,7 @@ make -C sdks conformance-live  # ephemeral sandbox, live on-chain bytes
 `--live` starts a throwaway `stellar/quickstart` container on a random loopback
 port, funds one identity from `STREAMPAY_SANDBOX_SECRET`, deploys
 `STREAMPAY_WASM`, simulates the read, and feeds the real result XDR through all
-three decoders. Teardown always runs; a dirty container/identity fails the run.
+four decoders. Teardown always runs; a dirty container/identity fails the run.
 Per-client and whole-run runtime budgets are hard deadlines. Artifacts
 (`summary.json`, per-client payloads, sandbox state) are written to
 `sdks/conformance/out/` on every run and uploaded on CI failure.
@@ -197,4 +201,6 @@ or an `npm pack` tarball (see [`typescript/README.md`](./typescript/README.md)).
 Whether it is published at all is undecided and is the StreamPay maintainers'
 call; they would hold the npm scope and run any release. CI only runs
 `npm pack --dry-run`. The Python `streampay-sdk` wheel is built and checked in
-CI; `sdk-v*` tags publish it to TestPyPI and then PyPI.
+CI; `sdk-v*` tags publish it to TestPyPI and then PyPI. The Java SDK is built
+and tested with the Gradle wrapper in CI; publishing to Maven Central is out of
+scope and documented as a maintainer path in [`java/README.md`](./java/README.md#publishing-out-of-scope).
