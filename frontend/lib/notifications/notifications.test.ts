@@ -570,7 +570,7 @@ describe("Notifications System", () => {
       ]);
     });
 
-    it("subscriptions without a time zone behave exactly as before (dispatched per event)", async () => {
+    it("subscriptions without a time zone keep the existing digest queue behaviour", async () => {
       const address = "GBZ...LEGACY";
       const sink = new MockSinkNotifier("email");
       const dispatcher = new NotificationDispatcher(store, fastRetry);
@@ -588,9 +588,13 @@ describe("Notifications System", () => {
       assert.equal(sub.nextDigestAt, undefined);
 
       const result = await dispatcher.dispatchStreamEvent(digestEvent("evt_legacy", address, 1_780_000_000));
-      assert.equal(result.successCount, 1);
+      // No time zone: the event goes to the existing (non-timezone) digest queue,
+      // not the #875 scheduled buffer.
       assert.equal(result.queuedCount, 0);
-      assert.equal(sink.delivered.length, 1);
+      assert.equal(result.deferredCount, 1);
+      assert.equal(sink.delivered.length, 0);
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
+      assert.deepEqual(store.getDigestQueue(sub.id).map((e) => e.id), ["evt_legacy"]);
 
       const flushed = await dispatcher.flushDueDigests(Date.now() + 7 * 24 * 3_600_000);
       assert.equal(flushed.dueCount, 0);
@@ -813,10 +817,13 @@ describe("Notifications System", () => {
       assert.match(sink.delivered[0].idempotencyKey, new RegExp(`^digest:${sub.id}:flush:[0-9a-f]{16}$`));
       assert.equal(await store.pendingDigestCount(sub.id), 0);
 
-      // Per-event delivery from now on; re-enabling a schedule surfaces nothing stale.
-      await dispatcher.dispatchStreamEvent(digestEvent("evt_o3", address, 1_780_310_200));
-      assert.equal(sink.delivered.length, 2);
-      assert.equal(sink.delivered[1].digestEvents, undefined);
+      // Back on the existing (non-timezone) digest queue from now on;
+      // re-enabling a schedule surfaces nothing stale.
+      const after = await dispatcher.dispatchStreamEvent(digestEvent("evt_o3", address, 1_780_310_200));
+      assert.equal(after.queuedCount, 0);
+      assert.equal(after.deferredCount, 1);
+      assert.equal(sink.delivered.length, 1);
+      assert.equal(await store.pendingDigestCount(sub.id), 0);
       await store.updateDigestSchedule(sub.id, address, { timeZone: "America/New_York" }, t0 + 120_000);
       assert.equal(await store.pendingDigestCount(sub.id), 0);
       assert.deepEqual(store.getDigestDropLog(), []);

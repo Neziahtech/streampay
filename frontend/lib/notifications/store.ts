@@ -98,9 +98,9 @@ export function digestRetryDelayMs(failures: number): number {
 
 /**
  * The digest schedule a subscription follows, or `null` when its events are
- * dispatched as they arrive. Only email subscriptions that carry a time zone
+ * handled by the existing non-timezone path. Only email subscriptions that carry a time zone
  * and a non-instant digest are scheduled; everything else (including every
- * subscription created before #875) keeps the original per-event behaviour.
+ * subscription created before #875) keeps the existing non-timezone digest behaviour.
  */
 export function digestScheduleOf(
   sub: Pick<Subscription, "channel" | "digest" | "timeZone" | "digestHourLocal">
