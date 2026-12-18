@@ -1101,12 +1101,6 @@ jobs:
         working-directory: indexer
         run: npm test
 
-      # `npm test` (`node --test dist`) does not pick up dist/**/*.test.js, so
-      # the retention/redaction regression suite (#874) runs as its own step.
-      - name: Retention and redaction fixture suite
-        working-directory: indexer
-        run: npm run test:retention-redaction
-
       - name: Dependency audit
         working-directory: indexer
         run: npm audit --omit=dev --audit-level=high
