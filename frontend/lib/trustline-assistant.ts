@@ -137,6 +137,8 @@ export async function pollForTrustline(
 
 export interface AssistantDeps {
   readAssetName(token: string): Promise<string | null>;
+  /** Derives the real SAC contract id for a classic asset on this network. */
+  contractIdFor(code: string, issuer: string): string;
   fetchAccount(address: string): Promise<AccountLookup>;
   /** Builds an unsigned `changeTrust` for the classic asset; returns XDR. */
   buildChangeTrust(address: string, code: string, issuer: string): Promise<string>;
@@ -163,6 +165,13 @@ export async function checkTrustline(
     return { kind: "unverified" };
   }
   if (identity.kind !== "classic") return classifyTrustline({ identity, account: { kind: "error" } });
+  // `name()` is self-reported, so any contract can claim to be CODE:ISSUER.
+  // Only treat the token as that asset when its contract id is the real SAC.
+  try {
+    if (deps.contractIdFor(identity.code, identity.issuer) !== input.token) return { kind: "unverified" };
+  } catch {
+    return { kind: "unverified" };
+  }
   const account = await deps.fetchAccount(input.address).catch((): AccountLookup => ({ kind: "error" }));
   let issuerAuthRequired: boolean | null = null;
   const first = classifyTrustline({ identity, account, expectedStroops: input.expectedStroops });

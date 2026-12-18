@@ -50,6 +50,7 @@ const click = (label: string) => act(() => {
 function mount(account: AccountLookup, over: Partial<AssistantDeps> = {}, network = TESTNET, sign = vi.fn(async () => "SIGNED")) {
   const deps: AssistantDeps = {
     readAssetName: async () => `USDC:${ISSUER}`,
+    contractIdFor: () => "CTOKEN",
     fetchAccount: async () => account,
     buildChangeTrust: async () => "UNSIGNED",
     submit: vi.fn(async () => ({ ok: true as const })),
@@ -72,6 +73,18 @@ describe("TrustlineAssistant", () => {
     expect(text()).toContain("0.5 XLM");
     expect(text()).toContain("Only the account owner");
     expect(text()).toContain("Create trustline in my wallet");
+  });
+
+  it("discloses the unlimited limit before the user confirms", async () => {
+    mount(acct({ line: null }));
+    await flush();
+    expect(container.querySelector("[data-testid=trustline-unlimited]")?.textContent).toContain("no limit");
+  });
+
+  it("offers nothing for a spoofed token whose contract id is not the real SAC", async () => {
+    mount(acct({ line: null }), { contractIdFor: () => "CREALSAC" });
+    await flush();
+    expect(text()).not.toContain("Create trustline");
   });
 
   it("renders nothing for native / Soroban-native assets", async () => {
@@ -107,7 +120,7 @@ describe("TrustlineAssistant", () => {
       root.render(
         <TrustlineAssistant token="CTOKEN" address={USER} walletNetwork={TESTNET} sign={async () => "S"} actionLabel="claim"
           expectedStroops={100_000_000n}
-          deps={{ readAssetName: async () => `USDC:${ISSUER}`, buildChangeTrust: async () => "U", submit: async () => ({ ok: true }), ...d }} />
+          deps={{ readAssetName: async () => `USDC:${ISSUER}`, contractIdFor: () => "CTOKEN", buildChangeTrust: async () => "U", submit: async () => ({ ok: true }), ...d }} />
       )
     );
     await flush();

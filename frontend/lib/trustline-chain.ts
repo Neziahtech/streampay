@@ -43,6 +43,15 @@ export async function readAssetName(token: string): Promise<string | null> {
   }
 }
 
+/**
+ * The Stellar Asset Contract id that really belongs to `CODE:ISSUER` on this
+ * network. A token's self-reported `name()` can be spoofed by any contract, so
+ * the contract id itself must match this derived id.
+ */
+export function contractIdFor(code: string, issuer: string): string {
+  return new Asset(code, issuer).contractId(PASSPHRASE);
+}
+
 export async function fetchAccount(address: string): Promise<AccountLookup> {
   try {
     const res = await fetch(`${HORIZON_URL}/accounts/${encodeURIComponent(address)}`, {
@@ -81,4 +90,4 @@ export async function submit(
   return { ok: false, message: `The network did not accept the transaction (${sent.status}).` };
 }
 
-export const defaultDeps: AssistantDeps = { readAssetName, fetchAccount, buildChangeTrust, submit };
+export const defaultDeps: AssistantDeps = { readAssetName, contractIdFor, fetchAccount, buildChangeTrust, submit };

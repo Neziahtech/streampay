@@ -192,6 +192,10 @@ export default function TrustlineAssistant({
               before you can receive anything.
             </p>
           )}
+          <p data-testid="trustline-unlimited">
+            This trustline will have <strong>no limit</strong> (unlimited): your account will be able to hold any amount of{" "}
+            {s.code} from this issuer. You can lower the limit later in your wallet.
+          </p>
           {!s.canAffordReserve && (
             <p role="alert">
               Your account doesn&apos;t have enough spare XLM for the 0.5 XLM reserve. Add XLM, then re-check.
