@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import type { AnalyticsStream } from "@/lib/analytics";
 import {
@@ -93,7 +93,12 @@ function currentMonthValue(): string {
   return `${y}-${m}`;
 }
 
-export default function EvidenceChecklist({
+export default function EvidenceChecklist(props: EvidenceChecklistProps) {
+  const scopeKey = `${props.address.trim()}:${props.network ?? ""}`;
+  return <EvidenceChecklistInner key={scopeKey} {...props} />;
+}
+
+function EvidenceChecklistInner({
   address,
   network,
   streams,
@@ -106,8 +111,12 @@ export default function EvidenceChecklist({
     [address, network]
   );
 
-  const [periods, setPeriods] = useState<Period[]>([]);
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string | null>(null);
+  const [periods, setPeriods] = useState<Period[]>(() =>
+    scope.address ? listPeriods(scope, storage) : []
+  );
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string | null>(
+    () => periods[0]?.id ?? null
+  );
 
   // Create-period form state
   const [presetMonth, setPresetMonth] = useState<string>(currentMonthValue);
@@ -121,25 +130,6 @@ export default function EvidenceChecklist({
   const [itemError, setItemError] = useState<string | null>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [noteErrors, setNoteErrors] = useState<Record<string, string>>({});
-
-  // Load periods whenever wallet address or network changes
-  useEffect(() => {
-    if (!scope.address) {
-      setPeriods([]);
-      setSelectedPeriodId(null);
-      return;
-    }
-    const loaded = listPeriods(scope, storage);
-    setPeriods(loaded);
-    setSelectedPeriodId((prev) =>
-      prev && loaded.some((p) => p.id === prev) ? prev : (loaded[0]?.id ?? null)
-    );
-    setNoteDrafts({});
-    setNoteErrors({});
-    setNewItemLabel("");
-    setItemError(null);
-    setFormError(null);
-  }, [scope, storage]);
 
   const activePeriod = useMemo(
     () => periods.find((p) => p.id === selectedPeriodId) ?? null,
