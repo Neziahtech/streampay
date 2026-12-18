@@ -17,6 +17,8 @@
         "Coverage",
         "Wasm build (stellar contract build)",
         "Wasm size budget check",
+        "Stream-admin Wasm build (stellar contract build)",
+        "Stream-admin Wasm size budget check",
         "Upload contract Wasm artifact",
         "Install Rust toolchain (mirrors devcontainer feature)",
         "Wasm build (devcontainer path)",

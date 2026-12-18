@@ -88,6 +88,12 @@ jobs:
       # so the very next interface addition must be #441's split, mechanically.
       # Recorded in full in docs/WASM_SIZE.md ("Gate decision — #620").
       WASM_SIZE_BUDGET_KB: 127
+      # Size budget (KB) for the stream-admin contract. 104 KB = 106,496 B,
+      # deliberately chosen with documented headroom over the 98,564 B split
+      # measurement (97,485 B on the current pinned toolchain) while staying
+      # 24 KiB under Soroban's 131,072 B protocol limit. See docs/WASM_SIZE.md
+      # ("Admin size gate — issue #833") before changing this number.
+      STREAM_ADMIN_WASM_SIZE_BUDGET_KB: 104
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -317,6 +323,18 @@ jobs:
             exit 1
           fi
           echo "Wasm size ${size} bytes is within the ${WASM_SIZE_BUDGET_KB} KB budget."
+
+      # The admin half of the split (#441) is deployed alongside core and must
+      # fit its own budget. Build it before the shared script gate measures
+      # both contracts and prints one size/budget/headroom table.
+      - name: Stream-admin Wasm build (stellar contract build)
+        working-directory: contracts/stream-admin
+        run: stellar contract build
+
+      - name: Stream-admin Wasm size budget check
+        run: |
+          node --test scripts/wasm-size-gate.test.mjs
+          node scripts/wasm-size-gate.mjs
 
       # Published per PR so reviewers can diff builds; releases keep the
       # SHA-256 digest flow in release.yml.

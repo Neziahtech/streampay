@@ -20,6 +20,8 @@
 
     "build":       "npm run build:contract && npm run build:frontend",
     "build:contract": "cd contracts/streaming-payments && stellar contract build",
+    "wasm:size": "node scripts/wasm-size-gate.mjs",
+    "wasm:size:test": "node --test scripts/wasm-size-gate.test.mjs",
     "build:frontend": "cd frontend && npm run build",
 
     "deploy":      "bash scripts/deploy_testnet.sh",
