@@ -756,10 +756,30 @@ export async function prepareWithdrawMax(
 
 /** Freighter-signs a prepared envelope, returning the signed XDR. */
 export async function signPreparedIntent(xdr: string): Promise<string> {
-  const { signTransaction } = await import("@stellar/freighter-api");
-  const { signedTxXdr } = await signTransaction(xdr, {
+  const { getNetworkDetails, signTransaction } = await import(
+    "@stellar/freighter-api"
+  );
+  const {
+    defaultNetworkWarningStore,
+    evaluatePreSignGuard,
+    WrongNetworkError,
+  } = await import("./network.ts");
+  const guard = await evaluatePreSignGuard({
+    fetchNetwork: async () => {
+      const { networkPassphrase, error } = await getNetworkDetails();
+      return error ? { error } : { networkPassphrase };
+    },
+    warningStore: defaultNetworkWarningStore,
+  });
+  if (guard.outcome === "block") {
+    throw new WrongNetworkError(guard.mismatch, "freighter");
+  }
+  const { signedTxXdr, error } = await signTransaction(xdr, {
     networkPassphrase: NETWORK,
   });
+  if (error) {
+    throw new Error(`Freighter signing failed: ${error.message}`);
+  }
   return signedTxXdr;
 }
 

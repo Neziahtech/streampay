@@ -150,6 +150,25 @@ export interface MessageParams {
   "trustline.unlimitedBody": { code: string };
   "trustline.unauthorized": { code: string };
   "trustline.limitLow": { code: string; headroom: string; needed: string };
+  "networkRecovery.title": { wallet: string; appNetwork: string };
+  "networkRecovery.subtitle": { wallet: string; walletNetwork: string; appNetwork: string };
+  "networkRecovery.autoDetect": { appNetwork: string };
+  "networkRecovery.checkFailed": { reason: string };
+  "publicShare.streamTitle": { id: StreamId };
+  "publicShare.ratePerDay": { rate: string };
+  "publicShare.progress": { percent: string };
+  "publicShare.copyAddressAria": { label: string };
+  "publicShare.terminalNote": { status: string };
+  "publicShare.malformedBody": { ref: string };
+  "publicShare.notFoundTitle": { id: StreamId };
+  "publicShare.notFoundBody": { id: StreamId; network: string };
+  "publicShare.archivedTitle": { id: StreamId };
+  "publicShare.archivedBody": { id: StreamId; network: string };
+  "publicShare.wrongNetworkTitle": { id: StreamId };
+  "publicShare.wrongNetworkBody": { id: StreamId; linkNetwork: string; appNetwork: string };
+  "publicShare.contractMismatchBody": { linkNetwork: string };
+  "publicShare.unavailableTitle": { id: StreamId };
+  "publicShare.unavailableBody": { id: StreamId; network: string };
 }
 
 export type ParamsOf<K extends MessageKey> = K extends keyof MessageParams
@@ -287,6 +306,25 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "trustline.unlimitedBody": { code: "USDC" },
   "trustline.unauthorized": { code: "USDC" },
   "trustline.limitLow": { code: "USDC", headroom: "0", needed: "5" },
+  "networkRecovery.title": { wallet: "Freighter", appNetwork: "Testnet" },
+  "networkRecovery.subtitle": { wallet: "Freighter", walletNetwork: "Public Network (mainnet)", appNetwork: "Testnet" },
+  "networkRecovery.autoDetect": { appNetwork: "Testnet" },
+  "networkRecovery.checkFailed": { reason: "Extension not responding" },
+  "publicShare.streamTitle": { id: "42" },
+  "publicShare.ratePerDay": { rate: "10 XLM" },
+  "publicShare.progress": { percent: "50" },
+  "publicShare.copyAddressAria": { label: "Sender" },
+  "publicShare.terminalNote": { status: "Completed" },
+  "publicShare.malformedBody": { ref: "bad-ref" },
+  "publicShare.notFoundTitle": { id: "42" },
+  "publicShare.notFoundBody": { id: "42", network: "Testnet" },
+  "publicShare.archivedTitle": { id: "42" },
+  "publicShare.archivedBody": { id: "42", network: "Testnet" },
+  "publicShare.wrongNetworkTitle": { id: "42" },
+  "publicShare.wrongNetworkBody": { id: "42", linkNetwork: "Testnet", appNetwork: "Public Network (mainnet)" },
+  "publicShare.contractMismatchBody": { linkNetwork: "Testnet" },
+  "publicShare.unavailableTitle": { id: "42" },
+  "publicShare.unavailableBody": { id: "42", network: "Testnet" },
 };
 
 /** Every key, in catalog order. Used by the snapshot suite and the CI check. */

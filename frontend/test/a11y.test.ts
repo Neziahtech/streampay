@@ -957,10 +957,9 @@ describe("route a11y coverage inventory (#842)", () => {
     "/tx-builder",
   ]);
 
-  // Empty: no route is currently unrenderable in the gate. A future route
-  // that truly cannot render there goes here with its reason instead of
-  // being claimed as covered.
-  const UNCOVERED_ROUTES: Record<string, string> = {};
+  const UNCOVERED_ROUTES: Record<string, string> = {
+    "/share/[ref]": "needs share-ref param + chain fixtures; PublicStreamView has its own spec",
+  };
 
   test("every Next.js app route is rendered for real or recorded uncovered", async () => {
     const fs = await import("node:fs");
