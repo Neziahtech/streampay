@@ -29,6 +29,8 @@ import { Keypair, Networks } from "@stellar/stellar-sdk";
 
 import { StreamStore } from "../store.js";
 import { createApp, type IngestStats, type ProofConfig } from "../index.js";
+import { AnalyticsMetrics } from "../analytics/metrics.js";
+import { AnalyticsRefresher } from "../analytics/refresh.js";
 import { decodeEvent } from "../decoder.js";
 import type { RpcEvent, Stream } from "../types.js";
 import { WasmPluginHost } from "../wasm/host.js";
@@ -471,6 +473,13 @@ describe("indexer read-API routes conform to openapi.json", () => {
     stream = store.getStream("1")!;
     assert.ok(stream, "fixture did not project stream 1");
 
+    // Materialize analytics (including cohort views) from the ingested fixture.
+    const analyticsMetrics = new AnalyticsMetrics();
+    const analyticsRefresher = new AnalyticsRefresher(store.analytics, analyticsMetrics);
+    for (;;) {
+      if (store.analytics.refreshOnce() === null) break;
+    }
+
     // Webhook deliveries are written directly rather than through ingestion:
     // `WebhookStore.queueDeliveriesForEvent` JSON-stringifies the decoded payload
     // without a BigInt replacer, so the fixture's i128/u64 fields make it throw
@@ -547,7 +556,7 @@ describe("indexer read-API routes conform to openapi.json", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      { refresher: analyticsRefresher, metrics: analyticsMetrics },
       { enabled: false, adminToken: "contract-admin-token" },
       { signer: Keypair.random(), networkPassphrase: Networks.TESTNET, contractIds: [contractId] },
     );
@@ -787,6 +796,23 @@ describe("indexer read-API routes conform to openapi.json", () => {
     const invalid = await request(baseUrl, "/api/audit/export?fromLedger=120&toLedger=100");
     assert.equal(invalid.status, 400);
     assertResponse("getAuditExport", invalid.status, invalid.json);
+  });
+
+  it("GET /api/analytics/cohorts/retention", async () => {
+    const response = await request(baseUrl, "/api/analytics/cohorts/retention?granularity=week&periods=2");
+    assert.equal(response.status, 200);
+    assertResponse("getCohortRetention", response.status, response.json);
+    assert.equal(response.json.view, "cohort_retention");
+    const csv = await request(baseUrl, "/api/analytics/cohorts/retention?granularity=month&format=csv");
+    assert.equal(csv.status, 200);
+    assert.match(String(csv.headers["content-type"]), /text\/csv/);
+  });
+
+  it("GET /api/analytics/cohorts/funnel", async () => {
+    const response = await request(baseUrl, "/api/analytics/cohorts/funnel?granularity=week");
+    assert.equal(response.status, 200);
+    assertResponse("getCohortFunnel", response.status, response.json);
+    assert.equal(response.json.view, "cohort_funnel");
   });
 
   it("exercises every documented operation", () => {

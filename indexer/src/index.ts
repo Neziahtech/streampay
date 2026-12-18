@@ -1497,6 +1497,7 @@ export async function run(): Promise<void> {
   }
   const analyticsConfig = {
     bucketMs: envInt(ANALYTICS_ENV.bucketMs, DEFAULT_ANALYTICS_CONFIG.bucketMs),
+    cohortMinSize: Math.max(1, envInt(ANALYTICS_ENV.cohortMinSize, DEFAULT_ANALYTICS_CONFIG.cohortMinSize)),
     refreshIntervalMs: envInt(ANALYTICS_ENV.refreshMs, DEFAULT_ANALYTICS_CONFIG.refreshIntervalMs),
     batchSize: envInt(ANALYTICS_ENV.batchSize, DEFAULT_ANALYTICS_CONFIG.batchSize),
     sloMs: envInt(ANALYTICS_ENV.sloMs, DEFAULT_ANALYTICS_CONFIG.sloMs),
