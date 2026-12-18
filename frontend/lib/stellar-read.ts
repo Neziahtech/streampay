@@ -160,6 +160,24 @@ export async function readApprovedTemplate(
   }
 }
 
+/**
+ * Reads the highest approved version for `templateId` from the contract
+ * (`get_latest_template_version`). Returns `null` when RPC/simulation fails
+ * so callers can distinguish an unverified state from a confirmed version.
+ */
+export async function readLatestTemplateVersion(
+  templateId: number
+): Promise<number | null> {
+  try {
+    const retval = await simulateReadStrict("get_latest_template_version", [u32(templateId)]);
+    if (!retval) return null;
+    const latest = Number(scValToNative(retval));
+    return Number.isFinite(latest) ? latest : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Serializable per-asset preflight facts; null = unverified, always blocks. */
 export interface AssetPreflightView {
   assetAllowed: boolean | null;

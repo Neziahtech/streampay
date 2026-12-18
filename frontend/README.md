@@ -108,3 +108,4 @@ means the UI changed. How to write a story, update baselines and read a failure:
   Freighter is on a different network it raises a dismissible warning with the
   fix, instead of the mismatch surfacing later as a signing error
   (`lib/network.ts`, `components/NetworkBadge.tsx`).
+- **Personal template library** — per-wallet, per-network `localStorage` shortlist of pinned favourite and recent stream templates (`lib/templates/personal-library.ts`, `components/PersonalTemplateLibrary.tsx`), reachable from both the stream creation form and `/settings`. Only template identity (`templateId`, `version`, `token`, timestamp, favourite flag) is stored locally, and entries flag when a newer approved version exists on-chain.
