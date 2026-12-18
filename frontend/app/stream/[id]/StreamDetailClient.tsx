@@ -53,6 +53,7 @@ import { claimReadiness, MIN_CLAIM_AMOUNT, validateWithdrawal } from "@/lib/with
 import { formatAmount } from "@/lib/format";
 import DiscoveryConsentModal from "@/components/DiscoveryConsentModal";
 import PaymentShareActions from "@/components/PaymentShareActions";
+import PublicStreamShareActions from "@/components/PublicStreamShareActions";
 import FxSlippageGuardPanel from "@/components/FxSlippageGuardPanel";
 import OfframpRecoveryPanel from "@/components/OfframpRecoveryPanel";
 import TravelRulePanel from "@/components/TravelRulePanel";
@@ -758,6 +759,10 @@ export default function StreamDetailClient() {
           onClose={() => setDiscoveryModalOpen(false)}
         />
       )}
+
+      <section className="card">
+        <PublicStreamShareActions streamId={stream.id} />
+      </section>
 
       <section className="card">
         <h2>Shareable Payment Link</h2>
