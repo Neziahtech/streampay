@@ -23,7 +23,8 @@
     { "name": "GraphQL" },
     { "name": "Observability" },
     { "name": "API Keys" },
-    { "name": "Audit" }
+    { "name": "Audit" },
+    { "name": "Analytics" }
   ],
   "paths": {
     "/health": {
@@ -690,6 +691,70 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "429": { "description": "Per-client export rate limit exceeded; see Retry-After." },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/analytics/cohorts/retention": {
+      "get": {
+        "operationId": "getCohortRetention",
+        "security": [{ "ApiKeyAuth": [] }, { "LegacyBearer": [] }],
+        "x-required-scope": "analytics:read",
+        "summary": "First-activity cohort retention matrix (week/month)",
+        "description": "Materialized sender, recipient and stream cohorts grouped by the period of first activity. Period cells that are not complete at the watermark are flagged `partial_period` with null counts instead of a misleading 0%. Cohorts smaller than the configured minimum size are marked `suppressed` with null metrics. `format=csv` returns the stable `streampay.cohort-export/v1` CSV schema.",
+        "tags": ["Analytics"],
+        "parameters": [
+          { "name": "granularity", "in": "query", "required": false, "description": "Cohort period granularity (default week).", "schema": { "type": "string", "enum": ["week", "month"], "default": "week" } },
+          { "name": "token", "in": "query", "required": false, "description": "Filter cohorts to one token contract.", "schema": { "type": "string" } },
+          { "name": "kind", "in": "query", "required": false, "description": "Filter to sender, recipient or stream cohorts.", "schema": { "type": "string", "enum": ["sender", "recipient", "stream"] } },
+          { "name": "periods", "in": "query", "required": false, "description": "Number of period columns per cohort (1-104, default 12).", "schema": { "type": "integer", "minimum": 1, "maximum": 104, "default": 12 } },
+          { "name": "format", "in": "query", "required": false, "description": "json envelope or stable CSV export.", "schema": { "type": "string", "enum": ["json", "csv"], "default": "json" } },
+          { "name": "min_ledger", "in": "query", "required": false, "description": "Minimum acceptable applied ledger.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "max_lag_events", "in": "query", "required": false, "description": "Maximum acceptable journal rows behind the head.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "wait_ms", "in": "query", "required": false, "description": "How long the read may wait for freshness.", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retention matrix as a JSON envelope, or CSV rows when format=csv.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CohortRetentionResponse" } },
+              "text/csv": { "schema": { "type": "string" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/analytics/cohorts/funnel": {
+      "get": {
+        "operationId": "getCohortFunnel",
+        "security": [{ "ApiKeyAuth": [] }, { "LegacyBearer": [] }],
+        "x-required-scope": "analytics:read",
+        "summary": "Stream lifecycle funnel, completion rates and median time-to-first-claim by cohort",
+        "description": "Materialized stream cohorts grouped by first-activity period: created -> first claim -> completed/cancelled/expired counts, conversion and completion/cancellation rates, and exact median time-to-first-claim (decimal string, never a float). Young cohort periods are flagged `partial_period`; cohorts smaller than the configured minimum size are `suppressed` with null metrics. `format=csv` returns the stable `streampay.cohort-export/v1` CSV schema.",
+        "tags": ["Analytics"],
+        "parameters": [
+          { "name": "granularity", "in": "query", "required": false, "description": "Cohort period granularity (default week).", "schema": { "type": "string", "enum": ["week", "month"], "default": "week" } },
+          { "name": "token", "in": "query", "required": false, "description": "Filter cohorts to one token contract.", "schema": { "type": "string" } },
+          { "name": "format", "in": "query", "required": false, "description": "json envelope or stable CSV export.", "schema": { "type": "string", "enum": ["json", "csv"], "default": "json" } },
+          { "name": "min_ledger", "in": "query", "required": false, "description": "Minimum acceptable applied ledger.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "max_lag_events", "in": "query", "required": false, "description": "Maximum acceptable journal rows behind the head.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "wait_ms", "in": "query", "required": false, "description": "How long the read may wait for freshness.", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Funnel and rate metrics as a JSON envelope, or CSV rows when format=csv.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CohortFunnelResponse" } },
+              "text/csv": { "schema": { "type": "string" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
@@ -1591,6 +1656,117 @@
         "properties": {
           "manifest": { "$ref": "#/components/schemas/AuditManifest" },
           "records": { "type": "array", "items": { "$ref": "#/components/schemas/AuditRecord" } }
+        }
+      },
+      "AnalyticsStaleness": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["watermark_event_ms", "watermark_ledger", "watermark_seq", "journal_seq", "lag_events", "lag_ms", "slo_ms", "in_slo", "dirty"],
+        "properties": {
+          "watermark_event_ms": { "type": "integer" },
+          "watermark_ledger": { "type": "integer" },
+          "watermark_seq": { "type": "integer" },
+          "journal_seq": { "type": "integer" },
+          "lag_events": { "type": "integer" },
+          "lag_ms": { "type": "integer" },
+          "slo_ms": { "type": "integer" },
+          "in_slo": { "type": "boolean" },
+          "dirty": { "type": "boolean" }
+        }
+      },
+      "CohortRetentionRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["granularity", "kind", "token", "cohort_start_ms", "period_index", "cohort_size", "active_count", "claiming_count", "active_rate", "claiming_rate", "partial_period", "suppressed"],
+        "properties": {
+          "granularity": { "type": "string", "enum": ["week", "month"] },
+          "kind": { "type": "string", "enum": ["sender", "recipient", "stream"] },
+          "token": { "type": "string" },
+          "cohort_start_ms": { "type": "integer" },
+          "period_index": { "type": "integer" },
+          "cohort_size": { "type": ["integer", "null"] },
+          "active_count": { "type": ["integer", "null"] },
+          "claiming_count": { "type": ["integer", "null"] },
+          "active_rate": { "type": ["string", "null"] },
+          "claiming_rate": { "type": ["string", "null"] },
+          "partial_period": { "type": "boolean" },
+          "suppressed": { "type": "boolean" }
+        }
+      },
+      "CohortRetentionData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "granularity", "token", "kind", "as_of_ms", "min_cohort_size", "periods", "cohorts", "rows"],
+        "properties": {
+          "schema_version": { "type": "string", "const": "streampay.cohort-export/v1" },
+          "granularity": { "type": "string", "enum": ["week", "month"] },
+          "token": { "type": ["string", "null"] },
+          "kind": { "type": ["string", "null"], "enum": ["sender", "recipient", "stream", null] },
+          "as_of_ms": { "type": "integer" },
+          "min_cohort_size": { "type": "integer" },
+          "periods": { "type": "integer" },
+          "cohorts": { "type": "integer" },
+          "rows": { "type": "array", "items": { "$ref": "#/components/schemas/CohortRetentionRow" } }
+        }
+      },
+      "CohortRetentionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["view", "data", "staleness", "waited_ms"],
+        "properties": {
+          "view": { "type": "string", "const": "cohort_retention" },
+          "data": { "$ref": "#/components/schemas/CohortRetentionData" },
+          "staleness": { "$ref": "#/components/schemas/AnalyticsStaleness" },
+          "waited_ms": { "type": "integer" }
+        }
+      },
+      "CohortFunnelRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["granularity", "token", "cohort_start_ms", "cohort_size", "streams_created", "streams_first_claimed", "streams_completed", "streams_cancelled", "streams_expired", "streams_active", "conversion_created_to_first_claim", "conversion_first_claim_to_completed", "completion_rate", "cancellation_rate", "median_time_to_first_claim_ms", "partial_period", "suppressed"],
+        "properties": {
+          "granularity": { "type": "string", "enum": ["week", "month"] },
+          "token": { "type": "string" },
+          "cohort_start_ms": { "type": "integer" },
+          "cohort_size": { "type": ["integer", "null"] },
+          "streams_created": { "type": ["integer", "null"] },
+          "streams_first_claimed": { "type": ["integer", "null"] },
+          "streams_completed": { "type": ["integer", "null"] },
+          "streams_cancelled": { "type": ["integer", "null"] },
+          "streams_expired": { "type": ["integer", "null"] },
+          "streams_active": { "type": ["integer", "null"] },
+          "conversion_created_to_first_claim": { "type": ["string", "null"] },
+          "conversion_first_claim_to_completed": { "type": ["string", "null"] },
+          "completion_rate": { "type": ["string", "null"] },
+          "cancellation_rate": { "type": ["string", "null"] },
+          "median_time_to_first_claim_ms": { "type": ["string", "null"] },
+          "partial_period": { "type": "boolean" },
+          "suppressed": { "type": "boolean" }
+        }
+      },
+      "CohortFunnelData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema_version", "granularity", "token", "as_of_ms", "min_cohort_size", "cohorts", "rows"],
+        "properties": {
+          "schema_version": { "type": "string", "const": "streampay.cohort-export/v1" },
+          "granularity": { "type": "string", "enum": ["week", "month"] },
+          "token": { "type": ["string", "null"] },
+          "as_of_ms": { "type": "integer" },
+          "min_cohort_size": { "type": "integer" },
+          "cohorts": { "type": "integer" },
+          "rows": { "type": "array", "items": { "$ref": "#/components/schemas/CohortFunnelRow" } }
+        }
+      },
+      "CohortFunnelResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["view", "data", "staleness", "waited_ms"],
+        "properties": {
+          "view": { "type": "string", "const": "cohort_funnel" },
+          "data": { "$ref": "#/components/schemas/CohortFunnelData" },
+          "staleness": { "$ref": "#/components/schemas/AnalyticsStaleness" },
+          "waited_ms": { "type": "integer" }
         }
       }
     }

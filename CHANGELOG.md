@@ -10,6 +10,14 @@ interface: they are only ever appended to, never renumbered or reused.
 ## [Unreleased]
 
 ### Added
+- Indexer cohort analytics (#826): week/month first-activity cohorts for
+  senders, recipients and streams, folded from the same journal as the
+  materialized cash-flow views. Adds cohort retention matrices, lifecycle
+  funnels, exact `BigInt` median time-to-first-claim and completion/cancellation
+  rates through `/api/analytics/cohorts/retention` and
+  `/api/analytics/cohorts/funnel`, with stable CSV/JSON export, partial-period
+  censoring, small-cohort suppression (`ANALYTICS_COHORT_MIN_SIZE`), and
+  rebuild/reorg parity. See `docs/ANALYTICS.md`.
 - Reference K-of-N multisig, `contracts/multisig` (`streampay-multisig`) (#50):
   an ed25519 custom account (`__check_auth`) plus an on-chain
   propose / approve / revoke / execute flow with per-function thresholds (e.g.
