@@ -119,6 +119,9 @@ mod template_registry_test;
 mod vesting_test;
 
 #[cfg(test)]
+mod ttl_test;
+
+#[cfg(test)]
 mod withdraw_many_test;
 
 pub use events::{StreamsCreated, TemplateApproved, TemplateInstantiated};
