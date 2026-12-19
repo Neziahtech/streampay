@@ -16,6 +16,7 @@ import TemplatePreflight from "@/components/TemplatePreflight";
 import { isContractAddress } from "@/lib/multisig";
 import { NATIVE_XLM, tokenContractId } from "@/lib/stellar";
 import { APP_NETWORK_LABEL } from "@/lib/network";
+import { useT } from "@/lib/i18n/provider";
 import {
   copyTemplateJsonToClipboard,
   exportTemplateJson,
@@ -37,6 +38,7 @@ function parseAmount(value: string): bigint | null {
 }
 
 export default function TemplatePreflightPanel() {
+  const t = useT();
   const uid = useId();
   const [token, setToken] = useState(() => tokenContractId(NATIVE_XLM));
   const [durationSeconds, setDurationSeconds] = useState("3600");
@@ -355,25 +357,18 @@ export default function TemplatePreflightPanel() {
       </div>
 
       <div className="row">
-        <h4>Template import / export</h4>
-        <p className="muted">
-          Export the current token, duration, cancelable, use-oracle and
-          deposit-bounds preset as schema-versioned JSON, or import one for
-          review before applying. Nothing is signed or submitted on import.
-          Template <code>id</code> and <code>version</code> are not managed by
-          this preflight form (exports write <code>0</code> and imported values
-          are not carried over on apply).
-        </p>
+        <h3>{t("templateJson.heading")}</h3>
+        <p className="muted">{t("templateJson.description")}</p>
         <div className="row">
           <button type="button" onClick={handleExportDownload}>
-            Export template JSON
+            {t("templateJson.exportButton")}
           </button>
           <button type="button" onClick={handleExportClipboard}>
-            Copy to clipboard
+            {t("templateJson.copyButton")}
           </button>
           {exportStatus && <p className="muted" role="status">{exportStatus}</p>}
         </div>
-        <label htmlFor={`${uid}-import-file`}>Import template JSON file</label>
+        <label htmlFor={`${uid}-import-file`}>{t("templateJson.importFileLabel")}</label>
         <input
           id={`${uid}-import-file`}
           type="file"
@@ -386,7 +381,7 @@ export default function TemplatePreflightPanel() {
             event.target.value = "";
           }}
         />
-        <label htmlFor={`${uid}-paste-json`}>Or paste template JSON</label>
+        <label htmlFor={`${uid}-paste-json`}>{t("templateJson.pasteLabel")}</label>
         <textarea
           id={`${uid}-paste-json`}
           value={pasteJson}
@@ -396,55 +391,55 @@ export default function TemplatePreflightPanel() {
         />
         <div className="row">
           <button type="button" onClick={() => previewText(pasteJson)}>
-            Preview import
+            {t("templateJson.previewButton")}
           </button>
           {importStatus && <p className="muted" role="status">{importStatus}</p>}
         </div>
         {preview && (
           <div>
-            <h5>Import preview</h5>
+            <h4>{t("templateJson.previewHeading")}</h4>
             <table>
               <thead>
                 <tr>
-                  <th>Field</th>
-                  <th>Current</th>
-                  <th>Imported</th>
-                  <th>Changed</th>
+                  <th>{t("templateJson.colField")}</th>
+                  <th>{t("templateJson.colCurrent")}</th>
+                  <th>{t("templateJson.colImported")}</th>
+                  <th>{t("templateJson.colChanged")}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Token</td>
+                  <td>{t("templateJson.fieldToken")}</td>
                   <td>{token}</td>
                   <td>{preview.values.token}</td>
                   <td>{preview.values.token !== token ? "yes" : "no"}</td>
                 </tr>
                 <tr>
-                  <td>Duration (seconds)</td>
+                  <td>{t("templateJson.fieldDuration")}</td>
                   <td>{durationSeconds}</td>
                   <td>{preview.values.durationSeconds}</td>
                   <td>{preview.values.durationSeconds !== durationSeconds ? "yes" : "no"}</td>
                 </tr>
                 <tr>
-                  <td>Min deposit</td>
+                  <td>{t("templateJson.fieldMinDeposit")}</td>
                   <td>{minDeposit}</td>
                   <td>{preview.values.minDeposit}</td>
                   <td>{preview.values.minDeposit !== minDeposit ? "yes" : "no"}</td>
                 </tr>
                 <tr>
-                  <td>Max deposit</td>
+                  <td>{t("templateJson.fieldMaxDeposit")}</td>
                   <td>{maxDeposit}</td>
                   <td>{preview.values.maxDeposit}</td>
                   <td>{preview.values.maxDeposit !== maxDeposit ? "yes" : "no"}</td>
                 </tr>
                 <tr>
-                  <td>Cancelable</td>
+                  <td>{t("templateJson.fieldCancelable")}</td>
                   <td>{String(cancelable)}</td>
                   <td>{String(preview.values.cancelable)}</td>
                   <td>{String(preview.values.cancelable) !== String(cancelable) ? "yes" : "no"}</td>
                 </tr>
                 <tr>
-                  <td>Use oracle</td>
+                  <td>{t("templateJson.fieldUseOracle")}</td>
                   <td>{String(useOracle)}</td>
                   <td>{String(preview.values.useOracle)}</td>
                   <td>{String(preview.values.useOracle) !== String(useOracle) ? "yes" : "no"}</td>
@@ -452,9 +447,10 @@ export default function TemplatePreflightPanel() {
               </tbody>
             </table>
             <p className="muted">
-              Imported metadata (<code>id: {preview.values.id}</code>,{" "}
-              <code>version: {preview.values.version}</code>) is not carried
-              over into this preflight form on apply.
+              {t("templateJson.metadataNote", {
+                id: preview.values.id,
+                version: preview.values.version,
+              })}
             </p>
             {preview.warnings.length > 0 && (
               <ul>
@@ -472,7 +468,7 @@ export default function TemplatePreflightPanel() {
                   checked={confirmNetwork}
                   onChange={(event) => setConfirmNetwork(event.target.checked)}
                 />{" "}
-                I understand this template was exported from a different network (or an unknown/unspecified one) and confirm the import.
+                {t("templateJson.confirmNetwork")}
               </label>
             )}
             <div className="row">
@@ -481,13 +477,13 @@ export default function TemplatePreflightPanel() {
                 onClick={handleApplyImport}
                 disabled={preview.networkMismatch && !confirmNetwork}
               >
-                Apply import to form
+                {t("templateJson.applyButton")}
               </button>
               <button
                 type="button"
                 onClick={() => { setPreview(null); setConfirmNetwork(false); setImportStatus("Import discarded."); }}
               >
-                Discard
+                {t("templateJson.discardButton")}
               </button>
             </div>
           </div>

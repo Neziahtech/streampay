@@ -26,6 +26,10 @@ vi.mock("@/lib/stellar", () => ({
 vi.mock("@/lib/multisig", () => ({
   isContractAddress: (addr: string) => /^C/.test(addr ?? ""),
 }));
+vi.mock("@/lib/i18n/provider", async () => {
+  const { makeFormatter } = await import("@/lib/i18n/format");
+  return { useT: () => makeFormatter("en") };
+});
 vi.mock("@/lib/templates/template-json", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/templates/template-json")>();
   return {
