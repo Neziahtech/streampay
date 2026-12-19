@@ -64,7 +64,7 @@ function hasIgnoreComment(sourceText, pos) {
   const prevLineEnd = Math.max(0, lineStart - 1);
   const prevLineStart = sourceText.lastIndexOf("\n", prevLineEnd - 1) + 1;
   const windowText = sourceText.slice(prevLineStart, pos);
-  return /\/\/\s*i18n-ignore:\s*\S+/.test(windowText);
+  return /(?:\/\/|\/\*)\s*i18n-ignore:\s*\S+/.test(windowText);
 }
 
 /**
