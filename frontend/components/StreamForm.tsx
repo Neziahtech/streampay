@@ -8,19 +8,8 @@ import {
   type AssetMeta,
   type StreamArgs,
 } from "@/lib/stellar";
-import {
-  readApprovedTemplateAction,
-  readMultisigConfigAction,
-  readStreamPolicyAction,
-} from "@/app/actions";
-import {
-  durationSecondsToDaysString,
-  formatDuration,
-  GALLERY_COPY as galleryCopy,
-  verifyInstantiateHandoff,
-  type FreshApprovedTemplate,
-  type TemplateInstantiateHandoff,
-} from "@/lib/template-gallery";
+import AssetMetaCard from "./AssetMetaCard";
+import { readMultisigConfigAction, readStreamPolicyAction } from "@/app/actions";
 import { isContractAddress, type MultisigView } from "@/lib/multisig";
 import type { StreamPolicyView } from "@/lib/stream-types";
 import { useLocale } from "@/lib/i18n/provider";
@@ -579,6 +568,13 @@ export default function StreamForm({
           )}
         </p>
       )}
+
+      {/* Asset identity card — issue #864 */}
+      <AssetMetaCard
+        token={asset === "native" ? NATIVE_XLM : args.token.trim() || undefined}
+        connectedAccount={sender}
+        compact
+      />
 
       {asset === "native" && (
         <p className="muted mono" style={{ wordBreak: "break-all" }}>
