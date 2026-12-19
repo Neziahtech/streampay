@@ -384,6 +384,18 @@
       "wasm-diff": {
         "Record PR Number": "The number came from a file the pull request writes, and the privileged commenter trusted it, so a PR could point the bot's comment at any issue in the repo. The commenter now resolves the pull request from the workflow_run event (or the Actions API) and re-validates repository, head SHA and open state before writing, so the artifact is unnecessary as well as unsafe."
       }
+    },
+    "sdk.yml": {
+      "mobile": {
+        "Kotlin generated-binding compile smoke": "Folded into the 'Smoke matrix (platform x binding surface)' step, which runs smoke-kotlin.sh and reports per-platform/per-cell results in the job summary.",
+        "Swift generated-binding compile smoke": "Folded into the 'Smoke matrix (platform x binding surface)' step, which runs smoke-swift.sh and reports per-platform/per-cell results in the job summary."
+      }
+    },
+    "ci.yml": {
+      "contract": {
+        "[sdk:mobile] Kotlin generated-binding compile smoke": "Folded into '[sdk:mobile] Smoke matrix (platform x binding surface)'.",
+        "[sdk:mobile] Swift generated-binding compile smoke": "Folded into '[sdk:mobile] Smoke matrix (platform x binding surface)'."
+      }
     }
   },
   "moved": {

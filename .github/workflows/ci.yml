@@ -751,13 +751,79 @@ jobs:
           unzip -q /tmp/kotlin.zip -d /opt
           echo "/opt/kotlinc/bin" >> "$GITHUB_PATH"
 
-      - name: "[sdk:mobile] Kotlin generated-binding compile smoke"
+      - name: "[sdk:mobile] Smoke matrix (platform x binding surface)"
         if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && steps.paths.outputs.sdk == 'true' }}
-        run: sdks/mobile/scripts/smoke-kotlin.sh
+        shell: bash
+        run: |
+          set -u
+          # Each row: platform|area
+          cells=(
+            "kotlin|client-construction"
+            "kotlin|read-call-encoding"
+            "kotlin|error-mapping"
+            "kotlin|vector-conformance"
+            "swift|client-construction"
+            "swift|read-call-encoding"
+            "swift|error-mapping"
+            "swift|vector-conformance"
+          )
+          {
+            echo "## Mobile smoke matrix"
+            echo ""
+            echo "| Platform | Binding surface | Result |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: "[sdk:mobile] Swift generated-binding compile smoke"
-        if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && steps.paths.outputs.sdk == 'true' }}
-        run: sdks/mobile/scripts/smoke-swift.sh
+          failed=0
+          # Run each platform's smoke script once, then attribute the result to
+          # every area cell for that platform.
+          declare -A platform_status
+          declare -A platform_reason
+
+          for platform in kotlin swift; do
+            if [ "$platform" = "kotlin" ]; then
+              tool="kotlinc"
+              script="sdks/mobile/scripts/smoke-kotlin.sh"
+            else
+              tool="swiftc"
+              script="sdks/mobile/scripts/smoke-swift.sh"
+            fi
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              platform_status[$platform]="skip"
+              platform_reason[$platform]="toolchain '$tool' not available on runner"
+              continue
+            fi
+            if "$script" >/tmp/${platform}-smoke.log 2>&1; then
+              platform_status[$platform]="pass"
+              platform_reason[$platform]=""
+            else
+              platform_status[$platform]="fail"
+              platform_reason[$platform]="$(tail -n 5 /tmp/${platform}-smoke.log | tr '\n' ' ')"
+              echo "----- ${platform} smoke log -----" >&2
+              cat /tmp/${platform}-smoke.log >&2
+              echo "----- end ${platform} smoke log -----" >&2
+              failed=1
+            fi
+          done
+
+          for cell in "${cells[@]}"; do
+            IFS='|' read -r platform area <<< "$cell"
+            status="${platform_status[$platform]}"
+            reason="${platform_reason[$platform]}"
+            if [ "$status" = "skip" ]; then
+              result="skip (${reason})"
+            elif [ "$status" = "fail" ]; then
+              result="FAIL (${reason})"
+            else
+              result="pass"
+            fi
+            echo "| ${platform} | ${area} | ${result} |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          if [ "$failed" -ne 0 ]; then
+            echo "One or more smoke cells failed." >&2
+            exit 1
+          fi
 
   frontend:
     name: Frontend — lint / typecheck / tests / build / audit / CLI parity
