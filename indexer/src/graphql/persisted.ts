@@ -88,3 +88,20 @@ export const PERSISTED_QUERY_IDS = Object.keys(PERSISTED_QUERIES);
 export function getPersistedQuery(queryId: string): string | undefined {
   return PERSISTED_QUERIES[queryId];
 }
+
+/**
+ * Per-query ceilings are deliberately explicit and reviewed alongside each
+ * persisted operation. The validation test checks the computed default cost
+ * against these declarations so new query shapes cannot silently exceed them.
+ */
+export const PERSISTED_QUERY_MAX_COST: Record<string, number> = {
+  GetStream: 500,
+  GetStreamWithForecast: 500,
+  GetStreamWithRelations: 5_000,
+  GetStreamHistory: 5_000,
+  GetStreamEvents: 5_000,
+  GetStreamsByRecipient: 5_000,
+  GetAddressStreams: 5_000,
+  GetForecast: 100,
+  ListWebhookSubscriptions: 5_000,
+};

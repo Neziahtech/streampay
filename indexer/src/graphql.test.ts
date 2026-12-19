@@ -10,6 +10,9 @@ import {
   STREAM_FIELD_MAP,
   streamTypeFields,
   PERSISTED_QUERY_IDS,
+  PERSISTED_QUERY_MAX_COST,
+  estimateQueryCost,
+  MAX_QUERY_COST,
   parseGraphQLQuery,
   queryDepth,
   queryComplexity,
@@ -294,6 +297,7 @@ test("depth and complexity limits reject over-budget queries", () => {
     for (const v of validated) {
       assert.ok(v.depth <= MAX_DEPTH, `${v.queryId} depth ${v.depth}`);
       assert.ok(v.complexity <= MAX_COMPLEXITY, `${v.queryId} complexity ${v.complexity}`);
+      assert.ok(v.cost <= PERSISTED_QUERY_MAX_COST[v.queryId], `${v.queryId} cost ${v.cost} exceeds declared budget`);
     }
     // A deeply nested selection exceeds the depth limit.
     const deep = parseGraphQLQuery(`{ a { b { c { d { e { f { g } } } } } } }`);
@@ -397,5 +401,46 @@ test("freshness gate: every Stream field in the SDL exists on the Stream project
     for (const field of Object.keys(STREAM_FIELD_MAP)) {
       assert.ok(fields.includes(field), `SDL is missing Stream field ${field}`);
     }
+  } finally { store.close(); }
+});
+
+test("weighted query cost scales list arguments, variables, and aliases", () => {
+  const query = parseGraphQLQuery(`query Costs($count: Int) {
+    first: streamsByRecipient(recipient: "r", first: $count) { edges { node { id sender } } }
+    second: streamsByRecipient(recipient: "r", first: 2) { edges { node { id sender } } }
+  }`);
+  const small = estimateQueryCost(query.selections, { count: 1 });
+  const large = estimateQueryCost(query.selections, { count: 20 });
+  assert.ok(large > small, "variable-driven page size must increase cost");
+  const oneAlias = parseGraphQLQuery(`{ streamsByRecipient(recipient: "r", first: 2) { edges { node { id } } } }`);
+  assert.ok(estimateQueryCost(query.selections, { count: 2 }) > estimateQueryCost(oneAlias.selections, {}));
+  const huge = parseGraphQLQuery(`{ streamsByRecipient(recipient: "r", first: 10000) { edges { node { id } } } }`);
+  const clamped = parseGraphQLQuery(`{ streamsByRecipient(recipient: "r", first: 100) { edges { node { id } } } }`);
+  assert.equal(estimateQueryCost(huge.selections), estimateQueryCost(clamped.selections));
+  assert.ok(estimateQueryCost(huge.selections) <= MAX_QUERY_COST);
+});
+
+test("query cost limit is rejected with structured cost metadata before execution", () => {
+  const store = seedStore();
+  try {
+    assert.throws(
+      () => executePersistedQuery("GetStream", { id: "1" }, { store, maxQueryCost: 1 }),
+      (err: unknown) => err instanceof GraphQLExecutionError
+        && err.extensions?.code === "QUERY_COST_EXCEEDED"
+        && typeof err.extensions.cost === "number"
+        && err.extensions.limit === 1
+    );
+  } finally { store.close(); }
+});
+
+test("successful GraphQL responses expose the weighted query cost", async () => {
+  const store = seedStore();
+  try {
+    await withServer(store, undefined, async (port) => {
+      const response = await gql(port, "GetStream", { id: "1" });
+      assert.equal(response.status, 200);
+      assert.equal(typeof response.data.extensions.cost, "number");
+      assert.ok(response.data.extensions.cost > 0);
+    });
   } finally { store.close(); }
 });

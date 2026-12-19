@@ -26,6 +26,7 @@ export interface GraphQLHandlerOptions {
   rateLimiter?: PerTenantRateLimiter;
   maxDepth?: number;
   maxComplexity?: number;
+  maxQueryCost?: number;
 }
 
 export function registerGraphQLRoutes(
@@ -34,7 +35,7 @@ export function registerGraphQLRoutes(
   options: GraphQLHandlerOptions = {}
 ): void {
   // Fail fast at boot if an allowlisted query ever exceeds the limits.
-  validatePersistedQueries(options.maxDepth, options.maxComplexity);
+  validatePersistedQueries(options.maxDepth, options.maxComplexity, options.maxQueryCost);
   const rateLimiter = options.rateLimiter ?? new PerTenantRateLimiter();
   const redactAddresses =
     options.redactAddresses ?? (process.env.GRAPHQL_REDACT_ADDRESSES === "1" || process.env.REDACT_ADDRESSES === "1");
@@ -90,13 +91,14 @@ export function registerGraphQLRoutes(
         tenant,
         maxDepth: options.maxDepth,
         maxComplexity: options.maxComplexity,
+        maxQueryCost: options.maxQueryCost,
       });
       return res.json(result);
     } catch (err) {
       if (err instanceof GraphQLExecutionError) {
         const payload: Record<string, unknown> = {
           data: null,
-          errors: [{ message: err.message }],
+          errors: [{ message: err.message, ...(err.extensions ? { extensions: err.extensions } : {}) }],
         };
         if (err.status === 429) {
           const retryAfter = Number(/retry after (\d+)s/.exec(err.message)?.[1] ?? 60);

@@ -627,6 +627,22 @@ fork. Full specification: [`src/wasm/README.md`](src/wasm/README.md).
 
 ---
 
+### GraphQL query cost controls
+
+Persisted GraphQL operations are assigned a weighted cost before any store
+lookup. Scalar selections have a small base weight; relation and connection
+fields carry higher weights, and nested selections are multiplied by the
+effective page size. The estimator counts aliases independently, resolves
+variable-driven `first` arguments, and clamps list sizes to the same 100-row
+maximum used by the executor. A tenant's token bucket is charged by this
+computed cost rather than by AST complexity.
+
+Successful responses include `extensions.cost`. Requests over the global or
+per-operation ceiling return a structured error extension with
+`code: QUERY_COST_EXCEEDED`, `cost`, and `limit`; exhausted tenant budgets
+return `RATE_LIMITED` with retry guidance. Every persisted operation has an
+explicit entry in `PERSISTED_QUERY_MAX_COST`, validated at boot and in tests.
+
 ## 5. Testing
 
 Run all unit, decoder, database, and integration tests:

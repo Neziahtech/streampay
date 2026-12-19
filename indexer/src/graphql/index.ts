@@ -1,5 +1,5 @@
 export { GRAPHQL_SDL, STREAM_FIELD_MAP, streamTypeFields } from "./schema.js";
-export { PERSISTED_QUERIES, PERSISTED_QUERY_IDS, getPersistedQuery } from "./persisted.js";
+export { PERSISTED_QUERIES, PERSISTED_QUERY_IDS, PERSISTED_QUERY_MAX_COST, getPersistedQuery } from "./persisted.js";
 export {
   parseGraphQLQuery,
   resolveArgs,
@@ -22,4 +22,5 @@ export {
   type GraphQLExecutionResult,
   type Forecast,
 } from "./executor.js";
+export { estimateQueryCost, MAX_QUERY_COST, MAX_COST_LIST_SIZE } from "./cost.js";
 export { registerGraphQLRoutes, type GraphQLHandlerOptions } from "./handler.js";
