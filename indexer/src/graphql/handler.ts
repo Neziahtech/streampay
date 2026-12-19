@@ -8,11 +8,14 @@
  * Execution errors are returned GraphQL-style as `{ data: null, errors }`.
  *
  * `GET /graphql/schema` serves the SDL verbatim.
+ * `GET /graphql/subscribe` serves persisted subscriptions over SSE (#894).
  */
 import type express from "express";
 import type { StreamStore } from "../store.js";
 import { GRAPHQL_SDL } from "./schema.js";
 import { PERSISTED_QUERY_IDS } from "./persisted.js";
+import { SubscriptionHub, validatePersistedSubscriptions, type SubscriptionHubOptions } from "./subscriptions.js";
+import { registerSubscribeRoute } from "./subscribe-handler.js";
 import {
   executePersistedQuery,
   GraphQLExecutionError,
@@ -26,15 +29,21 @@ export interface GraphQLHandlerOptions {
   rateLimiter?: PerTenantRateLimiter;
   maxDepth?: number;
   maxComplexity?: number;
+  /**
+   * Persisted subscriptions over SSE (`GET /graphql/subscribe`, #894).
+   * Enabled by default; `false` leaves the endpoint unregistered.
+   */
+  subscriptions?: false | (SubscriptionHubOptions & { heartbeatMs?: number });
 }
 
 export function registerGraphQLRoutes(
   app: express.Express,
   store: StreamStore,
   options: GraphQLHandlerOptions = {}
-): void {
-  // Fail fast at boot if an allowlisted query ever exceeds the limits.
+): SubscriptionHub | undefined {
+  // Fail fast at boot if an allowlisted query or subscription ever exceeds the limits.
   validatePersistedQueries(options.maxDepth, options.maxComplexity);
+  validatePersistedSubscriptions(options.maxDepth, options.maxComplexity);
   const rateLimiter = options.rateLimiter ?? new PerTenantRateLimiter();
   const redactAddresses =
     options.redactAddresses ?? (process.env.GRAPHQL_REDACT_ADDRESSES === "1" || process.env.REDACT_ADDRESSES === "1");
@@ -108,4 +117,18 @@ export function registerGraphQLRoutes(
       return res.status(500).json({ data: null, errors: [{ message: err instanceof Error ? err.message : String(err) }] });
     }
   });
+
+  if (options.subscriptions === false) return undefined;
+  const hub = new SubscriptionHub(store, options.subscriptions ?? {});
+  registerSubscribeRoute(app, {
+    hub,
+    rateLimiter,
+    redactAddresses,
+    heartbeatMs: options.subscriptions?.heartbeatMs,
+    maxDepth: options.maxDepth,
+    maxComplexity: options.maxComplexity,
+  });
+  // Reachable by the process owner for a clean close on shutdown.
+  app.locals.graphqlSubscriptionHub = hub;
+  return hub;
 }

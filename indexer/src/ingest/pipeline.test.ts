@@ -721,7 +721,7 @@ describe("exactly-once under duplicate and late delivery", () => {
     h.store.close();
   });
 
-  it("journals a genuinely late event without rewinding the projection", () => {
+  it("journals a genuinely late event and folds it into the projection in ledger order", () => {
     const store = new StreamStore(":memory:");
     const ordered = streamEvents("7", 100).map((spec, index) => fakeDecode(toRpcEvent(spec, index)));
     store.ingestPage(ordered, undefined, 115);
@@ -734,8 +734,12 @@ describe("exactly-once under duplicate and late delivery", () => {
     const late = fakeDecode(toRpcEvent({ ledger: 106, streamId: "7", name: "withdrawn", data: { withdrawn_total: "900000" } }, 999));
     const summary = store.ingestPage([late], undefined, 120);
     assert.equal(summary.inserted, 1, "the event itself is new");
-    assert.equal(summary.projectionSkips, 1, "and its projection is refused");
-    assert.equal(store.getStream("7")?.withdrawn, "5000000", "state must not move backwards");
+    assert.equal(summary.projectionSkips, 1, "the incremental projection is refused");
+    // Since #893 the late event is re-folded in (ledger, id) order rather than
+    // dropped: 900000 @106 supersedes 2000000 @105, then the cancel payout of
+    // 3000000 @115 applies on top — the state a clean in-order ingest reaches.
+    assert.equal(store.getStream("7")?.withdrawn, "3900000", "journal fold, not a rewind");
+    assert.equal(store.getStream("7")?.lastLedger, 115, "state never moves backwards in ledger");
     assert.equal(store.getStream("7")?.status, "cancelled");
     assert.equal(store.getStreamHistory("7").length, 5, "history keeps every event");
     store.close();

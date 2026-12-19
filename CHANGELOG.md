@@ -10,6 +10,14 @@ interface: they are only ever appended to, never renumbered or reused.
 ## [Unreleased]
 
 ### Added
+- Indexer: GraphQL subscriptions for stream lifecycle events (#894).
+  `GET /graphql/subscribe` serves persisted `StreamLifecycle` /
+  `AddressLifecycle` subscriptions over SSE (created, withdrawn, topped up,
+  cancelled, completed), ordered and at-least-once with a dedupe/resume id,
+  heartbeat, bounded per-subscriber buffers with a slow-consumer disconnect,
+  per-tenant caps, and the setup cost charged once. Events come from the
+  existing outbox journal; no contract changes. See
+  `docs/GRAPHQL_SUBSCRIPTIONS.md`.
 - Reference K-of-N multisig, `contracts/multisig` (`streampay-multisig`) (#50):
   an ed25519 custom account (`__check_auth`) plus an on-chain
   propose / approve / revoke / execute flow with per-function thresholds (e.g.
