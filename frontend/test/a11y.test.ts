@@ -947,6 +947,7 @@ describe("route a11y coverage inventory (#842)", () => {
     "/rum",
     "/settings",
     "/settings/notifications",
+    "/settings/screening",
     "/settings/telemetry",
     "/settings/webhooks",
     "/simulator",

@@ -31,6 +31,7 @@ import PasskeyPage from "@/app/passkey/page";
 import PaymentLinkPage from "@/app/pay/[ref]/page";
 import SettingsPage from "@/app/settings/page";
 import NotificationsSettingsPage from "@/app/settings/notifications/page";
+import ScreeningSettingsPage from "@/app/settings/screening/page";
 import TelemetrySettingsPage from "@/app/settings/telemetry/page";
 import WebhooksSettingsPage from "@/app/settings/webhooks/page";
 import SimulatorPage from "@/app/simulator/page";
@@ -415,6 +416,12 @@ describe("real-route WCAG 2.2 AA gate (#842)", () => {
     await renderPage(<NotificationsSettingsPage />);
     expect(container.querySelector("h1")?.textContent).toBeTruthy();
     await expectNoAxeViolations("/settings/notifications");
+  });
+
+  it("/settings/screening renders the real page with no axe violations", async () => {
+    await renderPage(<ScreeningSettingsPage />);
+    expect(container.querySelector("h1")?.textContent).toBeTruthy();
+    await expectNoAxeViolations("/settings/screening");
   });
 
   it("/settings/telemetry renders the real page with no axe violations", async () => {
