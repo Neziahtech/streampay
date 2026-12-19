@@ -133,6 +133,11 @@ export interface MessageParams {
   "governance.timelockExpiresIn": { time: string };
   "governance.remaining": { time: string };
   "payslip.done": { filename: string };
+  "invoice.amount": { asset: string };
+  "invoice.streamed": { amount: string; asset: string };
+  "invoice.variance": { amount: string; asset: string; percent: string };
+  "invoice.percent": { value: string };
+  "invoice.savedLine": { start: string; end: string; amount: string };
   "templateHistory.pageTitle": { id: number };
   "templateHistory.summary": { latest: string; count: number };
   "templateHistory.gaps": { versions: string };
@@ -259,6 +264,11 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "governance.timelockExpiresIn": { time: "1h 2m" },
   "governance.remaining": { time: "1h 2m" },
   "payslip.done": { filename: "payslip_emp-1_2026-11-01_2026-12-01_ab12cd34.html" },
+  "invoice.amount": { asset: "XLM" },
+  "invoice.streamed": { amount: "1,5", asset: "XLM" },
+  "invoice.variance": { amount: "0,1", asset: "XLM", percent: "5.00%" },
+  "invoice.percent": { value: "5.00" },
+  "invoice.savedLine": { start: "2026-01-01", end: "2026-01-31", amount: "100" },
   "templateHistory.pageTitle": { id: 7 },
   "templateHistory.summary": { latest: "3", count: 2 },
   "templateHistory.gaps": { versions: "2" },

@@ -20,6 +20,7 @@ import { useWallet } from "@/lib/wallet-context";
 import { formatAmount } from "@/lib/format";
 import type { AssetMeta } from "@/lib/stellar";
 import StreamTimeline from "./StreamTimeline";
+import ContractorInvoiceMatcher from "./ContractorInvoiceMatcher";
 
 function fmtUnits(value: bigint, meta?: AssetMeta | null): string {
   return meta ? `${formatAmount(value, meta.decimals)} ${meta.code}` : value.toString();
@@ -431,6 +432,7 @@ export default function StreamDetailClient({
       )}
 
       <StreamTimeline stream={stream} decimals={assetMeta?.decimals ?? 7} />
+      <ContractorInvoiceMatcher stream={stream} decimals={assetMeta?.decimals ?? 7} assetCode={assetMeta?.code ?? "asset units"} />
 
       <p>
         <Link href="/">← All streams</Link>
