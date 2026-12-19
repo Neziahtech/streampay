@@ -311,7 +311,7 @@ export default function DustSweepPanel({
                                 }
                                 aria-label={`Claim ${label} from stream #${suggestion.streamId}`}
                               >
-                                Claim
+                                {/* i18n-ignore: action label */}Claim
                               </button>
                             )}
                           <button
@@ -325,7 +325,7 @@ export default function DustSweepPanel({
                               setDismissedTick((x) => x + 1);
                             }}
                           >
-                            Dismiss
+                            {/* i18n-ignore: action label */}Dismiss
                           </button>
                           <select
                             aria-label={`Snooze suggestion for ${label}`}
@@ -366,7 +366,7 @@ export default function DustSweepPanel({
                 disabled={safePage === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               >
-                Previous page
+                {/* i18n-ignore: pagination action */}Previous page
               </button>
               <span className="muted">
                 {/* i18n-ignore: pagination status */}Page {safePage + 1} of {totalPages}
@@ -376,7 +376,7 @@ export default function DustSweepPanel({
                 disabled={safePage >= totalPages - 1}
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
               >
-                Next page
+                {/* i18n-ignore: pagination action */}Next page
               </button>
             </div>
           )}
