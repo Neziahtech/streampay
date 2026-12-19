@@ -76,6 +76,19 @@ function formatTimestamp(epochMs: number): string {
   });
 }
 
+function buildDisposition(
+  kind: ScreeningDisposition["kind"],
+  note: string,
+  recordedBy: string
+): ScreeningDisposition {
+  return {
+    kind,
+    ...(note ? { note } : {}),
+    recordedAt: Date.now(),
+    recordedBy,
+  };
+}
+
 /** Latest screenedAt per subject, to mark the "current" result. */
 function latestPerSubject(results: ScreeningResult[]): Map<string, number> {
   const latest = new Map<string, number>();
@@ -166,12 +179,11 @@ export default function ScreeningReviewQueue() {
     if (!selected || !address) return;
     const trimmedNote = dispositionNote.trim();
     const existing = dispositionMap[selected.providerReferenceId];
-    recordDisposition(address, selected.providerReferenceId, {
-      kind,
-      ...(trimmedNote ? { note: trimmedNote } : {}),
-      recordedAt: Date.now(),
-      recordedBy: address,
-    });
+    recordDisposition(
+      address,
+      selected.providerReferenceId,
+      buildDisposition(kind, trimmedNote, address)
+    );
     setDispositionVersion((v) => v + 1);
     setSelectedProviderRef(selected.providerReferenceId);
     setDispositionNote(trimmedNote);
