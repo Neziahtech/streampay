@@ -1776,42 +1776,77 @@ progress::-moz-progress-bar {
   }
 }
 
-/* --------------------------------------------------------------------------
- * WCAG 2.2 AA Global Remediations (#842)
- * - 2.4.11 Focus Not Obscured (Minimum): ensure focused controls scroll clear
- *   of sticky headers and batch bars.
- * - 2.5.8 Target Size (Minimum): ensure interactive controls meet >=24x24px.
- * - 2.3.3 Reduced Motion: respect prefers-reduced-motion.
- * -------------------------------------------------------------------------- */
-:focus-visible {
-  scroll-margin-top: 72px;
-  scroll-margin-bottom: 72px;
+/* ── Off-ramp receipt print stylesheet ───────────────────────────────────── */
+
+.offramp-receipt-export .receipt-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 12px 0;
 }
 
-button,
-[role="button"],
-.filter-btn,
-select {
-  min-height: 24px;
-  min-width: 24px;
+.offramp-receipt-export .receipt-summary dt {
+  font-weight: 600;
+  color: var(--muted, #666);
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-  min-width: 24px;
-  min-height: 24px;
+.offramp-receipt-export .receipt-summary dd {
+  margin: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+.offramp-receipt-export .mono {
+  font-family: monospace;
+  font-size: 0.85em;
+  word-break: break-all;
+}
+
+@media print {
+  /* Hide everything except the receipt section. */
+  body > *:not(.offramp-receipt-export),
+  nav,
+  header,
+  footer,
+  .row button {
+    display: none !important;
+  }
+
+  .offramp-receipt-export {
+    page-break-inside: avoid;
+    border: 1px solid #ccc;
+    padding: 24px;
+    font-size: 11pt;
+  }
+
+  .offramp-receipt-export h2 {
+    font-size: 14pt;
+    margin-bottom: 12px;
+  }
+
+  .offramp-receipt-export .receipt-summary {
+    gap: 2px 12px;
+  }
+
+  /* Ensure the status history table doesn't break across pages on long lists. */
+  .offramp-receipt-export .receipt-summary dt,
+  .offramp-receipt-export .receipt-summary dd {
+    page-break-inside: avoid;
+  }
+
+  /* Hide interactive controls in print view, but keep status alerts visible. */
+  .offramp-receipt-export .row,
+  .offramp-receipt-export [role="status"] {
+    display: none !important;
+  }
+
+  /* Terminal-state alert (refunded / error) must be visible in print. */
+  .offramp-receipt-export [role="alert"] {
+    display: block !important;
+    color: #000 !important;
+    border: 1px solid #999;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-weight: 600;
   }
 }
-
 
 
