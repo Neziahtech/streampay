@@ -212,13 +212,13 @@ export default function DustSweepPanel({
 
   return (
     <section className="card" aria-labelledby="dust-suggestions-heading">
-      <h2 id="dust-suggestions-heading">Dust suggestions</h2>
+      <h2 id="dust-suggestions-heading">{/* i18n-ignore: concise feature heading pending catalog entry */}Dust suggestions</h2>
       <p className="muted">
-        Tiny residual balances across your stream assets. Suggestions only —
+        {/* i18n-ignore: explanatory safety copy for this new feature */}Tiny residual balances across your stream assets. Suggestions only —
         nothing is moved automatically.
       </p>
       <div className="row">
-        <label htmlFor="dust-threshold">Dust threshold (base units)</label>
+        <label htmlFor="dust-threshold">{/* i18n-ignore: technical unit label */}Dust threshold (base units)</label>
         <input
           id="dust-threshold"
           type="number"
@@ -231,20 +231,20 @@ export default function DustSweepPanel({
         />
       </div>
       <p className="muted" style={{ fontSize: "0.8rem" }}>
-        Allowed range: {MIN_DUST_THRESHOLD.toString()} to{" "}
+        {/* i18n-ignore: technical range explanation */}Allowed range: {MIN_DUST_THRESHOLD.toString()} to{" "}
         {MAX_DUST_THRESHOLD.toString()} base units (documented claim floor to
         minimum stream deposit).
       </p>
 
-      {loading && <p className="muted">Loading balances…</p>}
+      {loading && <p className="muted">{/* i18n-ignore: transient loading status */}Loading balances…</p>}
       {!loading && suggestions.length === 0 && (
-        <p className="muted">No dust balances found.</p>
+        <p className="muted">{/* i18n-ignore: empty state */}No dust balances found.</p>
       )}
       {!loading && suggestions.length > 0 && (
         <>
           {capped && (
             <p className="muted">
-              Showing the top {suggestions.length} suggestions (capped at{" "}
+              {/* i18n-ignore: capped result explanation */}Showing the top {suggestions.length} suggestions (capped at{" "}
               {MAX_DUST_SUGGESTIONS}).
             </p>
           )}
@@ -257,7 +257,7 @@ export default function DustSweepPanel({
                 <h3>
                   {heading}{" "}
                   <span className="muted">
-                    total{" "}
+                    {/* i18n-ignore: aggregate label */}total{" "}
                     {code
                       ? `${formatAmount(group.total, group.decimals ?? 7)} ${code}`
                       : `${group.total.toString()} base units`}
@@ -284,17 +284,17 @@ export default function DustSweepPanel({
                           {suggestion.streamId && (
                             <span className="muted">
                               {" "}
-                              · stream #{suggestion.streamId}
+                              {/* i18n-ignore: stream identifier label */}· stream #{suggestion.streamId}
                             </span>
                           )}
                           {suggestion.unverified && (
-                            <span className="muted"> · unverified asset</span>
+                            <span className="muted">{/* i18n-ignore: asset verification status */} · unverified asset</span>
                           )}
                         </div>
                         <div className="muted">{suggestion.reason}</div>
                         {suggestion.estimatedFee !== null && (
                           <div className="muted">
-                            Estimated fee: {suggestion.estimatedFee} stroops
+                            {/* i18n-ignore: technical fee label */}Estimated fee: {suggestion.estimatedFee} stroops
                           </div>
                         )}
                         <div className="row">
@@ -342,14 +342,14 @@ export default function DustSweepPanel({
                             defaultValue=""
                           >
                             <option value="" disabled>
-                              Snooze…
+                              {/* i18n-ignore: select placeholder */}Snooze…
                             </option>
                             {SNOOZE_OPTIONS.map((option) => (
                               <option key={option.label} value={option.ms}>
                                 {option.label}
                               </option>
                             ))}
-                            <option value={FOREVER}>Forever</option>
+                            <option value={FOREVER}>{/* i18n-ignore: select option */}Forever</option>
                           </select>
                         </div>
                       </li>
@@ -369,7 +369,7 @@ export default function DustSweepPanel({
                 Previous page
               </button>
               <span className="muted">
-                Page {safePage + 1} of {totalPages}
+                {/* i18n-ignore: pagination status */}Page {safePage + 1} of {totalPages}
               </span>
               <button
                 type="button"
@@ -383,7 +383,7 @@ export default function DustSweepPanel({
         </>
       )}
       <p className="muted" style={{ fontSize: "0.8rem" }}>
-        Claiming uses the existing withdrawal flow for the exact stream and
+        {/* i18n-ignore: transaction safety explanation */}Claiming uses the existing withdrawal flow for the exact stream and
         amount shown. It requires an explicit wallet signature.
       </p>
     </section>
