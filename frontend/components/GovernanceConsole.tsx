@@ -218,7 +218,7 @@ export default function GovernanceConsole() {
           <GovernorSetPanel snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
           <KeyRotationPanel key={`${snapshot.signers.join(",")}:${snapshot.vetoWindow}`} snapshot={snapshot} address={address} now={now} busy={busy} onReview={review} />
           <GovernanceAuditLogPanel entries={entries} onClear={() => setEntries([])} />
-          {address && <ScreeningReviewQueue />}
+          {address && !isReadOnly && <ScreeningReviewQueue />}
         </div>
       )}
       {pending && snapshot && <MutationConfirmation
