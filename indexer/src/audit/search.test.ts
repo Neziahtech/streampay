@@ -142,7 +142,7 @@ test("audit search pagination is cursor based, capped and stable", () => {
   const first = searchAuditEvents(store, parseAuditSearchQuery({ limit: "2" }, 120), false);
   assert.ok(first.next_cursor);
   assert.throws(
-    () => parseAuditSearchQuery({ cursor: first.next_cursor!, from_ledger: "0" }, 120),
+    () => parseAuditSearchQuery({ cursor: first.next_cursor!, from_ledger: "1" }, 120),
     SearchQueryError,
   );
   store.close();
