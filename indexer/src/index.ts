@@ -2332,6 +2332,8 @@ export async function run(): Promise<void> {
       warehouseScheduler?.stop();
       analyticsRefresher.stop();
       server.close();
+      // GraphQL subscribers get a `close` frame (reason server_shutdown) and a clean end (#894).
+      (app.locals.graphqlSubscriptionHub as { close(): void } | undefined)?.close();
       // SSE streams never end on their own; without this `close()` would wait forever.
       server.closeAllConnections();
       void grpcServer?.close();

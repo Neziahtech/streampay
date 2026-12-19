@@ -99,7 +99,7 @@ export function requiredScope(method: string, rawPath: string): ApiKeyScope | nu
   // enforcement is on, a streams:read key is the transport gate on top.
   if (path === "/api/payslips") return "streams:read";
   if (path.startsWith("/api/outbox/")) return "outbox:replay";
-  if (path === "/graphql") return "streams:read";
+  if (path === "/graphql" || path === "/graphql/subscribe") return "streams:read";
   if (path === "/streams" || path.startsWith("/streams/")) return "streams:read";
   if (path.startsWith("/address/")) return "streams:read";
   if (path === "/events/stream") return "streams:read";
@@ -136,7 +136,7 @@ const KNOWN_SEGMENTS: ReadonlySet<string> = new Set([
   "api", "ingest", "stats", "keys", "usage", "audit", "export", "rotate", "revoke",
   "outbox", "consumers", "status", "flush", "intents", "replay", "retract",
   "traces", "correlate", "wasm", "fallbacks", "plugins", "approve",
-  "subscriptions", "graphql", "schema", "health", "metrics",
+  "subscriptions", "graphql", "schema", "subscribe", "health", "metrics",
   "analytics", "accrual", "addresses", "assets", "forecast", "rebuild",
   "refresh", "views",
   "anomaly", "detections", "feedback", "incidents", "promotion", "rules",
@@ -250,7 +250,8 @@ function sendAuthError(
   // REST clients get the flat { code, error } shape used across the API.
   // Either way the rejection happens before any handler runs, so a quota
   // exhaustion mid-pagination can never leak partial data.
-  if (normalizePath(req.path) === "/graphql") {
+  const graphqlPath = normalizePath(req.path);
+  if (graphqlPath === "/graphql" || graphqlPath === "/graphql/subscribe") {
     res.status(status).json({
       data: null,
       errors: [{ message: error, extensions: { code, ...extra } }],
