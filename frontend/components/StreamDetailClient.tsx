@@ -18,8 +18,9 @@ import {
 import type { StreamView } from "@/lib/stream-types";
 import { useWallet } from "@/lib/wallet-context";
 import { formatAmount } from "@/lib/format";
-import type { AssetMeta } from "@/lib/stellar";
+import { STREAM_ADMIN_CONTRACT_ID, type AssetMeta } from "@/lib/stellar";
 import StreamTimeline from "./StreamTimeline";
+import RateChangePanel from "./RateChangePanel";
 
 function fmtUnits(value: bigint, meta?: AssetMeta | null): string {
   return meta ? `${formatAmount(value, meta.decimals)} ${meta.code}` : value.toString();
@@ -343,6 +344,19 @@ export default function StreamDetailClient({
           </tbody>
         </table>
       </section>
+
+      {isStreaming && address && assetMeta && STREAM_ADMIN_CONTRACT_ID && (
+        <RateChangePanel
+          streamId={stream.id}
+          sender={stream.sender}
+          recipient={stream.recipient}
+          address={address}
+          assetCode={assetMeta.code}
+          decimals={assetMeta.decimals}
+          signer={signTransaction}
+          onChanged={async () => { await engineRef.current?.refresh(); }}
+        />
+      )}
 
       {isRecipient && isStreaming && (
         <section className="card" aria-labelledby={withdrawHeadingId}>

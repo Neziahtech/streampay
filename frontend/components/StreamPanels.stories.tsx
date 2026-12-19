@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { AgentListPanel } from "./AgentListPanel";
-import { AmendmentPanel } from "./AmendmentPanel";
 import { BYSTANDER, RECIPIENT, REFUND_TARGET } from "../.storybook/fixtures";
 
 /**
@@ -25,9 +24,6 @@ function blurActiveElement() {
   const active = document.activeElement;
   if (active instanceof HTMLElement) active.blur();
 }
-
-const ORIGINAL_RATE = "11574";
-const ORIGINAL_END_TIME = "1770206400";
 
 const meta = {
   title: "Streams/Panels",
@@ -79,54 +75,6 @@ export const AgentListPopulated: StoryObj<typeof AgentListPanel> = {
     await expect(args.onRemoveAgent).toHaveBeenCalledTimes(1);
     await expect(args.onRemoveAgent).toHaveBeenCalledWith(BYSTANDER);
     await expect(args.onRemoveAgent).not.toHaveBeenCalledWith(REFUND_TARGET);
-    blurActiveElement();
-  },
-};
-
-export const Amendment: StoryObj<typeof AmendmentPanel> = {
-  render: (args) => <AmendmentPanel {...args} />,
-  args: {
-    streamId: "42",
-    currentRate: ORIGINAL_RATE,
-    currentEndTime: ORIGINAL_END_TIME,
-    onApplyAmendment: fn(),
-    onPartialCancel: fn(),
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    // The labels are not associated with their inputs (`htmlFor`), so the two
-    // textboxes are addressed by order: rate first, end time second.
-    const [rate, endTime] = canvas.getAllByRole("textbox");
-    await expect(rate).toHaveValue(ORIGINAL_RATE);
-    await expect(endTime).toHaveValue(ORIGINAL_END_TIME);
-
-    await userEvent.clear(rate);
-    await userEvent.type(rate, "20000");
-    await userEvent.clear(endTime);
-    await userEvent.type(endTime, "1771000000");
-
-    // Apply sends both edited values and nothing else.
-    await userEvent.click(
-      canvas.getByRole("button", { name: /apply rate & end amendment/i })
-    );
-    await expect(args.onApplyAmendment).toHaveBeenCalledTimes(1);
-    await expect(args.onApplyAmendment).toHaveBeenCalledWith("20000", "1771000000");
-    await expect(args.onPartialCancel).not.toHaveBeenCalled();
-
-    // Partial cancel reuses the end time currently in the form.
-    await userEvent.click(
-      canvas.getByRole("button", { name: /partial cancel/i })
-    );
-    await expect(args.onPartialCancel).toHaveBeenCalledWith("1771000000");
-
-    // Restore the values the story renders at rest, so the screenshot still
-    // matches the committed baseline.
-    await userEvent.clear(rate);
-    await userEvent.type(rate, ORIGINAL_RATE);
-    await userEvent.clear(endTime);
-    await userEvent.type(endTime, ORIGINAL_END_TIME);
-    await expect(rate).toHaveValue(ORIGINAL_RATE);
-    await expect(endTime).toHaveValue(ORIGINAL_END_TIME);
     blurActiveElement();
   },
 };

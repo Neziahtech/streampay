@@ -25,6 +25,10 @@ import { isContractAddress, type MultisigView } from "@/lib/multisig";
 import type { StreamPolicyView } from "@/lib/stream-types";
 import { useLocale } from "@/lib/i18n/provider";
 import { parseTokenAmount } from "@/lib/i18n/amounts";
+import { describeParseFailure } from "@/lib/i18n/parse-error";
+import { checkSalaryBands, isSubmitBlockedByBands, type SalaryBand } from "@/lib/stream-validation";
+import { loadSalaryBands } from "@/lib/payroll/storage";
+import SalaryBandWarnings, { type BandCheckRow } from "@/components/SalaryBandWarnings";
 import { durationSecondsFromDays } from "@/lib/duration";
 import RecipientBookPicker from "@/components/RecipientBookPicker";
 import {
@@ -145,6 +149,11 @@ export default function StreamForm({
     recipientRef.current?.focus();
   }, [presetRequest]);
   const [policy, setPolicy] = useState<StreamPolicyView | null>(null);
+  const [policyError, setPolicyError] = useState<string | null>(null);
+  const [bands, setBands] = useState<SalaryBand[]>([]);
+  const [bandRole, setBandRole] = useState("");
+  const [bandAck, setBandAck] = useState(false);
+  const [bandError, setBandError] = useState<string | null>(null);
   // Per-field messages, shown at the field (and announced via role="alert").
   // Empty until a field is blurred or submit is attempted, so the resting
   // render is unchanged. `formError` is only for rejections no field can fix.
@@ -176,6 +185,64 @@ export default function StreamForm({
     asset === "native"
       ? { code: "XLM", decimals: 7 }
       : contractMeta ?? { code: "TOKEN", decimals: 7 };
+
+  // Salary bands are optional local guardrails; empty list means no band UI.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBands(loadSalaryBands());
+  }, []);
+
+  const roleOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const roles: string[] = [];
+    for (const band of bands) {
+      if (band.asset.trim().toUpperCase() !== assetMeta.code.toUpperCase()) continue;
+      if (!seen.has(band.role)) {
+        seen.add(band.role);
+        roles.push(band.role);
+      }
+    }
+    return roles;
+  }, [bands, assetMeta.code]);
+  const activeBandRole = roleOptions.includes(bandRole)
+    ? bandRole
+    : (roleOptions[0] ?? "");
+
+  const durationDays = parseFloat(args.days || "0");
+  const streamDurationSeconds = Number.isFinite(durationDays)
+    ? Math.floor(durationDays * 86400)
+    : 0;
+
+  const bandChecks = useMemo<BandCheckRow[]>(() => {
+    if (
+      bands.length === 0 ||
+      !depositParse.ok ||
+      depositVal <= 0n ||
+      streamDurationSeconds <= 0
+    ) {
+      return [];
+    }
+    const ratePerSecond = depositVal / BigInt(streamDurationSeconds);
+    return [
+      {
+        check: checkSalaryBands({
+          asset: assetMeta.code,
+          decimals: assetMeta.decimals,
+          ratePerSecond,
+          role: activeBandRole || undefined,
+          bands,
+        }),
+      },
+    ];
+  }, [
+    bands,
+    depositParse.ok,
+    depositVal,
+    streamDurationSeconds,
+    assetMeta.code,
+    assetMeta.decimals,
+    activeBandRole,
+  ]);
 
   // Load asset meta for contract token choices
   useEffect(() => {
@@ -285,6 +352,9 @@ export default function StreamForm({
   const set =
     (k: keyof StreamArgs) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      setPolicyError(null);
+      setBandError(null);
+      setBandAck(false);
       const next: StreamArgs = {
         ...args,
         [k]:
@@ -315,6 +385,27 @@ export default function StreamForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+          setPolicyError(null);
+    setBandError(null);
+
+    if (!depositParse.ok) {
+      const invalidFields = validateStreamForm(
+        { asset, token: args.token, recipient: args.recipient, deposit: args.deposit, days: args.days },
+        validationOptions(policy)
+      );
+      setFieldErrors({
+        ...Object.fromEntries(invalidFields.map((issue) => [issue.field, issue.message])),
+        deposit: describeParseFailure(t, depositParse.reason, {
+          input: args.deposit,
+          locale,
+          decimals: 0,
+        }),
+      });
+      setPolicyError(null);
+      setFormError(null);
+      return;
+    }
+    setPolicyError(null);
     setFormError(null);
 
     const issues = validateStreamForm(
@@ -332,6 +423,9 @@ export default function StreamForm({
     // narrows the type for the submit below.
     if (!depositParse.ok) return;
 
+    if (isSubmitBlockedByBands(bandChecks.map((row) => row.check), bandAck)) {
+      setBandError("Acknowledge the salary-band warning to continue.");
+      return;
     if (templateHandoff) {
       const { minDeposit, maxDeposit } = templateHandoff.prefill;
       if (
@@ -474,6 +568,12 @@ export default function StreamForm({
           <select
             id={assetId}
             value={asset}
+            onChange={(e) => {
+              setAsset(e.target.value as AssetChoice);
+              setBandAck(false);
+              setBandError(null);
+            }}
+            disabled={busy}
             onChange={(e) => setAsset(e.target.value as AssetChoice)}
             disabled={busy || locked}
             required
@@ -764,8 +864,52 @@ export default function StreamForm({
         </p>
       )}
 
+      {bands.length > 0 && roleOptions.length > 0 && (
+        <div className="row">
+          <div>
+            <label htmlFor={`${formId}-band-role`}>Salary band role / team</label>
+            <select
+              id={`${formId}-band-role`}
+              value={activeBandRole}
+              onChange={(e) => {
+                setBandRole(e.target.value);
+                setBandAck(false);
+                setBandError(null);
+              }}
+            >
+              {roleOptions.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      <SalaryBandWarnings
+        rows={bandChecks}
+        acknowledged={bandAck}
+        onAcknowledgeChange={(next) => {
+          setBandAck(next);
+          setBandError(null);
+        }}
+      />
+
+      {bandError && (
+        <div role="alert" className="text-[var(--status-danger)] mb-4 text-sm">
+          {bandError}
+        </div>
+      )}
+
+      {policyError && (
+        <div role="alert" className="text-[var(--status-danger)] mb-4 text-sm">
+          {policyError}
+        </div>
+      )}
+
       {formError && (
-        <div role="alert" style={{ color: "var(--status-danger)", marginBottom: "1rem", fontSize: "0.9rem" }}>
+        <div role="alert" className="err mb-4 text-sm">
           {formError}
         </div>
       )}

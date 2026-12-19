@@ -952,6 +952,44 @@ export async function cancelStream(
   );
 }
 
+export interface PendingRateChangeView {
+  proposedBy: string;
+  counterparty: string;
+  amountPerSecond: string;
+  expiresAt: number;
+}
+
+/** Read a pending rate offer from the stream-admin contract. */
+export async function readPendingRateChange(streamId: string): Promise<PendingRateChangeView | null> {
+  const retval = await simulateRead(configuredAdminContractId(), "pending_rate_change", [u64(streamId)]);
+  if (!retval) return null;
+  const raw = scValToNative(retval) as Record<string, unknown> | null;
+  if (!raw || typeof raw !== "object") return null;
+  const proposedBy = String(raw.proposed_by ?? raw.proposedBy ?? "");
+  const counterparty = String(raw.counterparty ?? "");
+  const amountPerSecond = String(raw.amount_per_second ?? raw.amountPerSecond ?? "");
+  const expiresAt = Number(raw.expires_at ?? raw.expiresAt);
+  if (!proposedBy || !counterparty || !/^\d+$/.test(amountPerSecond) || !Number.isFinite(expiresAt)) return null;
+  return { proposedBy, counterparty, amountPerSecond, expiresAt };
+}
+
+/** Either stream party may propose a new per-second rate. */
+export async function proposeStreamRateChange(caller: string, streamId: string, amountPerSecond: string, signer: TxSigner): Promise<void> {
+  if (!/^\d+$/.test(amountPerSecond) || BigInt(amountPerSecond) <= 0n) {
+    throw new Error("Enter a positive whole-number rate in the asset's smallest units per second.");
+  }
+  await send(caller, new Contract(configuredAdminContractId()).call(
+    "propose_rate_change", scAddr(caller), u64(streamId), i128(amountPerSecond)
+  ), () => undefined, signer);
+}
+
+/** The named counterparty accepts the pending offer. */
+export async function acceptStreamRateChange(caller: string, streamId: string, signer: TxSigner): Promise<void> {
+  await send(caller, new Contract(configuredAdminContractId()).call(
+    "accept_rate_change", scAddr(caller), u64(streamId)
+  ), () => undefined, signer);
+}
+
 /** Read-only contract call on any contract: simulated, never signed. */
 async function simulateRead(
   contractId: string,
