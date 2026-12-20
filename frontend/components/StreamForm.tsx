@@ -742,19 +742,7 @@ export default function StreamForm({
           )}
 
           <div className="row">
-            <div>
-              <label htmlFor={oracleId}>{t("presets.useOracle")}</label>
-              <select
-                id={oracleId}
-                value={useOracle ? "yes" : "no"}
-                onChange={(e) => setUseOracle(e.target.value === "yes")}
-                disabled={busy}
-              >
-                <option value="no">{t("presets.ledgerTime")}</option>
-                <option value="yes">{t("presets.oracleTime")}</option>
-              </select>
-            </div>
-            <div>
+                        <div>
               <label htmlFor={presetNameId}>{t("presets.name")}</label>
               <input
                 id={presetNameId}
