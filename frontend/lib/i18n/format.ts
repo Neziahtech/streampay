@@ -66,4 +66,4 @@ export function makeFormatter(locale: Locale) {
     formatMessage(locale, key, ...args);
 }
 
-export type Formatter = ReturnType<typeof makeFormatter>;
+export type Formatter = <K extends MessageKey>(key: K, ...args: MessageArgs<K>) => string;
