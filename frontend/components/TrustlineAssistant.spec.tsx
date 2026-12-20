@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Keypair } from "@stellar/stellar-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/lib/i18n/provider";
 import TrustlineAssistant from "./TrustlineAssistant";
 import type { AssistantDeps } from "@/lib/trustline-assistant";
 import type { AccountLookup } from "@/lib/trustline";
@@ -41,6 +42,8 @@ afterEach(() => {
   container.remove();
 });
 
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ refresh: () => {} }) }));
+const show = (node: React.ReactNode) => root.render(<LocaleProvider locale="en">{node}</LocaleProvider>);
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const text = () => container.textContent ?? "";
 const click = (label: string) => act(() => {
@@ -57,7 +60,7 @@ function mount(account: AccountLookup, over: Partial<AssistantDeps> = {}, networ
     ...over,
   };
   act(() =>
-    root.render(
+    show(
       <TrustlineAssistant token="CTOKEN" address={USER} walletNetwork={network} sign={sign} actionLabel="claim" deps={deps}
         poll={{ intervalMs: 1, timeoutMs: 5, sleep: async () => {} }} />
     )
@@ -117,7 +120,7 @@ describe("TrustlineAssistant", () => {
   it("gives distinct limit guidance", async () => {
     const d = { fetchAccount: async () => acct({ line: { limit: "5", balance: "0" } }) };
     act(() =>
-      root.render(
+      show(
         <TrustlineAssistant token="CTOKEN" address={USER} walletNetwork={TESTNET} sign={async () => "S"} actionLabel="claim"
           expectedStroops={100_000_000n}
           deps={{ readAssetName: async () => `USDC:${ISSUER}`, contractIdFor: () => "CTOKEN", buildChangeTrust: async () => "U", submit: async () => ({ ok: true }), ...d }} />

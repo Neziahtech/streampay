@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { useWallet } from "@/lib/wallet-context";
+import { useT } from "@/lib/i18n/provider";
 import { findNetworkMismatch, networkDisplayName, APP_NETWORK_LABEL } from "@/lib/network";
 import {
   INITIAL_PHASE,
@@ -41,15 +42,11 @@ export interface TrustlineAssistantProps {
   poll?: PollOptions;
 }
 
-const WHY =
-  "A trustline is your account's opt-in to hold this asset. Only the account owner can create it, " +
-  "so you'll approve it in your own wallet. Each trustline reserves 0.5 XLM on your account " +
-  "(returned if you later remove it).";
-
 function Guidance({ children, role = "status" }: { children: React.ReactNode; role?: "status" | "alert" }) {
+  const t = useT();
   return (
-    <section className="card" role={role} aria-label="Trustline setup" data-testid="trustline-assistant">
-      <h3>Trustline needed</h3>
+    <section className="card" role={role} aria-label={t("trustline.aria")} data-testid="trustline-assistant">
+      <h3>{t("trustline.title")}</h3>
       {children}
     </section>
   );
@@ -65,6 +62,7 @@ export default function TrustlineAssistant({
   deps = defaultDeps,
   poll,
 }: TrustlineAssistantProps) {
+  const t = useT();
   const [phase, dispatch] = useReducer(reduce, INITIAL_PHASE as Phase);
   // Refs (synced in an effect) keep the focus handler and live-updating
   // amounts from re-triggering network reads.
@@ -100,7 +98,7 @@ export default function TrustlineAssistant({
   const startSetup = (status: Extract<TrustlineStatus, { kind: "missing" }>) =>
     void runTrustlineSetup(deps, { token, address, expectedStroops: expectedRef.current, status, sign, dispatch, poll });
 
-  const recheckButton = (label = "Re-check") => (
+  const recheckButton = (label = t("trustline.recheck")) => (
     <button type="button" onClick={() => { dispatch({ type: "CHECK_START" }); void recheck(); }}>
       {label}
     </button>
@@ -112,55 +110,46 @@ export default function TrustlineAssistant({
     case "wrong-network":
       return (
         <Guidance role="alert">
-          <p>
-            Your wallet is on a different network. Switch it to {networkDisplayName(APP_NETWORK_LABEL)}, then
-            re-check. Nothing was sent.
-          </p>
+          <p>{t("trustline.wrongNetwork", { network: networkDisplayName(APP_NETWORK_LABEL) })}</p>
           {recheckButton()}
         </Guidance>
       );
     case "awaiting-signature":
-      return <Guidance><p>Approve the trustline in your wallet…</p></Guidance>;
+      return <Guidance><p>{t("trustline.awaitingSignature")}</p></Guidance>;
     case "submitting":
     case "confirming":
-      return <Guidance><p>Submitted. Waiting for the network to confirm the trustline…</p></Guidance>;
+      return <Guidance><p>{t("trustline.submitted")}</p></Guidance>;
     case "still-pending":
       return (
         <Guidance>
-          <p>
-            The trustline was submitted but isn&apos;t visible yet. It may still land. Re-check in a moment; don&apos;t
-            sign a second one.
-          </p>
+          <p>{t("trustline.stillPending")}</p>
           {recheckButton()}
         </Guidance>
       );
     case "rejected":
       return (
         <Guidance>
-          <p>You declined in your wallet, so nothing changed. You can go back to the form or try again.</p>
-          {recheckButton("Try again")}
+          <p>{t("trustline.rejected")}</p>
+          {recheckButton(t("trustline.tryAgain"))}
         </Guidance>
       );
     case "failed":
       return (
         <Guidance role="alert">
-          <p>The trustline wasn&apos;t created: {phase.message}</p>
-          {recheckButton("Try again")}
+          <p>{t("trustline.failed", { message: phase.message })}</p>
+          {recheckButton(t("trustline.tryAgain"))}
         </Guidance>
       );
     case "confirmed":
       return phase.status.kind === "unauthorized" ? (
         <Guidance role="alert">
-          <p>
-            The trustline exists, but {phase.status.code}&apos;s issuer must authorize it before you can receive this
-            asset. Only the issuer can do that; ask them. Nothing was retried.
-          </p>
+          <p>{t("trustline.unauthorizedAfter", { code: phase.status.code })}</p>
           {recheckButton()}
         </Guidance>
       ) : (
         <Guidance>
           <p data-testid="trustline-ready">
-            Trustline ready. Nothing was retried automatically: {actionLabel} again when you&apos;re ready.
+            {t("trustline.ready", { action: actionLabel })}
           </p>
         </Guidance>
       );
@@ -173,10 +162,7 @@ export default function TrustlineAssistant({
     case "account-unfunded":
       return (
         <Guidance role="alert">
-          <p>
-            Your account isn&apos;t funded on this network yet, so it can&apos;t hold {s.code}. Send it some XLM first (it
-            needs at least 1 XLM), then re-check.
-          </p>
+          <p>{t("trustline.unfunded", { code: s.code })}</p>
           {recheckButton()}
         </Guidance>
       );
@@ -184,25 +170,19 @@ export default function TrustlineAssistant({
       return (
         <Guidance>
           <p>
-            Your account has no trustline for <strong>{s.code}</strong>, so {actionLabel} will fail. {WHY}
+            {t("trustline.missing", { code: s.code, action: actionLabel })} {t("trustline.why")}
           </p>
           {s.issuerAuthRequired && (
-            <p>
-              {s.code}&apos;s issuer also requires authorization: after you create the trustline, the issuer must approve it
-              before you can receive anything.
-            </p>
+            <p>{t("trustline.issuerAuth", { code: s.code })}</p>
           )}
           <p data-testid="trustline-unlimited">
-            This trustline will have <strong>no limit</strong> (unlimited): your account will be able to hold any amount of{" "}
-            {s.code} from this issuer. You can lower the limit later in your wallet.
+            <strong>{t("trustline.unlimitedHead")}</strong> {t("trustline.unlimitedBody", { code: s.code })}
           </p>
           {!s.canAffordReserve && (
-            <p role="alert">
-              Your account doesn&apos;t have enough spare XLM for the 0.5 XLM reserve. Add XLM, then re-check.
-            </p>
+            <p role="alert">{t("trustline.noReserve")}</p>
           )}
           <button type="button" disabled={!s.canAffordReserve} onClick={() => startSetup(s)}>
-            Create trustline in my wallet
+            {t("trustline.create")}
           </button>{" "}
           {recheckButton()}
         </Guidance>
@@ -210,10 +190,7 @@ export default function TrustlineAssistant({
     case "unauthorized":
       return (
         <Guidance role="alert">
-          <p>
-            You have a trustline for <strong>{s.code}</strong>, but the issuer hasn&apos;t authorized it. Only the issuer can
-            do that, and this app can&apos;t. Ask them to authorize your account, then re-check.
-          </p>
+          <p>{t("trustline.unauthorized", { code: s.code })}</p>
           {recheckButton()}
         </Guidance>
       );
@@ -221,9 +198,11 @@ export default function TrustlineAssistant({
       return (
         <Guidance role="alert">
           <p>
-            Your <strong>{s.code}</strong> trustline limit is too low: it has room for{" "}
-            {formatAmount(s.headroom < 0n ? 0n : s.headroom, 7)} more but you expect {formatAmount(s.needed, 7)}. Raise
-            the limit in your wallet&apos;s asset settings, then re-check.
+            {t("trustline.limitLow", {
+              code: s.code,
+              headroom: formatAmount(s.headroom < 0n ? 0n : s.headroom, 7),
+              needed: formatAmount(s.needed, 7),
+            })}
           </p>
           {recheckButton()}
         </Guidance>
