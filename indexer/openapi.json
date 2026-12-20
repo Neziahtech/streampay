@@ -47,9 +47,6 @@
       "name": "Audit"
     },
     {
-      "name": "Analytics"
-    },
-    {
       "name": "Integrations",
       "description": "Zapier, Make, and n8n polling fallback and read actions"
     }
@@ -1264,34 +1261,258 @@
         }
       }
     },
+    "/api/audit/search": {
+      "get": {
+        "operationId": "getAuditSearch",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "LegacyBearer": []
+          }
+        ],
+        "x-required-scope": "operator:admin",
+        "summary": "Bounded audit log search over the indexed event journal",
+        "tags": [
+          "Audit"
+        ],
+        "parameters": [
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "description": "Exact event name, e.g. stream_cancelled.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stream_id",
+            "in": "query",
+            "required": false,
+            "description": "Exact stream id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "description": "Exact asset/token contract address.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "description": "Exact actor address, matched against actor-bearing payload fields (sender, recipient, cancelled_by, ...).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_ledger",
+            "in": "query",
+            "required": false,
+            "description": "First ledger of the window. The window spans at most 200000 ledgers; an omitted bound defaults to the most recent maximum-size window.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to_ledger",
+            "in": "query",
+            "required": false,
+            "description": "Last ledger of the window.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "from_time",
+            "in": "query",
+            "required": false,
+            "description": "Earliest ledger close time (ISO-8601). The time window spans at most 90 days.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to_time",
+            "in": "query",
+            "required": false,
+            "description": "Latest ledger close time (ISO-8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Records per page. Oversized limits are rejected, not clamped.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "next_cursor from the previous page; carries the resolved window, so window parameters must match or be omitted.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of matching journal records in deterministic (ledger, id) order, redacted as the existing read paths redact them. truncated is true when the window reaches before journal coverage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSearchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "description": "Per-client audit search rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "description": "Audit search is not configured with an operator:admin API key or bearer token; it fails closed rather than serving audit data unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/analytics/assets/aggregates": {
       "get": {
         "operationId": "getAssetAggregates",
-        "security": [{ "ApiKeyAuth": [] }, { "LegacyBearer": [] }],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "LegacyBearer": []
+          }
+        ],
         "x-required-scope": "analytics:read",
         "summary": "Per-asset stream volume and claim aggregates over a time window",
-        "tags": ["Analytics"],
+        "tags": [
+          "Analytics"
+        ],
         "parameters": [
-          { "name": "token", "in": "query", "required": false, "description": "Single asset (token contract id) filter. An unknown asset returns a zero row.", "schema": { "type": "string" } },
-          { "name": "from_ms", "in": "query", "required": false, "description": "Window start, epoch milliseconds. Bucket-aligned: floored to the accrual bucket start. Omit both bounds for all-time.", "schema": { "type": "integer", "minimum": 0 } },
-          { "name": "to_ms", "in": "query", "required": false, "description": "Window end, epoch milliseconds. The window spans at most 366 days.", "schema": { "type": "integer", "minimum": 0 } },
-          { "name": "min_ledger", "in": "query", "required": false, "description": "Freshness gate: minimum acceptable applied ledger.", "schema": { "type": "integer", "minimum": 0 } },
-          { "name": "max_lag_events", "in": "query", "required": false, "description": "Freshness gate: maximum acceptable journal lag in events.", "schema": { "type": "integer", "minimum": 0 } },
-          { "name": "wait_ms", "in": "query", "required": false, "description": "Freshness gate: how long the read may wait for the watermark.", "schema": { "type": "integer", "minimum": 0 } }
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "description": "Single asset (token contract id) filter. An unknown asset returns a zero row.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_ms",
+            "in": "query",
+            "required": false,
+            "description": "Window start, epoch milliseconds. Bucket-aligned: floored to the accrual bucket start. Omit both bounds for all-time.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to_ms",
+            "in": "query",
+            "required": false,
+            "description": "Window end, epoch milliseconds. The window spans at most 366 days.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "min_ledger",
+            "in": "query",
+            "required": false,
+            "description": "Freshness gate: minimum acceptable applied ledger.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "max_lag_events",
+            "in": "query",
+            "required": false,
+            "description": "Freshness gate: maximum acceptable journal lag in events.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "wait_ms",
+            "in": "query",
+            "required": false,
+            "description": "Freshness gate: how long the read may wait for the watermark.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Per-asset aggregates summed from the accrual buckets. Amounts and counts are integer strings; assets are never combined and there is no cross-asset total.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AssetAggregatesResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/AssetAggregatesResponse"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
         }
       }
     },
@@ -1320,6 +1541,9 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "200": {
             "description": "Prometheus exposition format. When no outbox metrics are configured the body is a single comment line.",
@@ -3888,60 +4112,236 @@
       "AssetAggregatesRow": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["token", "streams_created", "funded_volume", "claim_count", "claimed_volume", "cancellations", "streams_active", "settled_volume", "refunded_volume"],
+        "required": [
+          "token",
+          "streams_created",
+          "funded_volume",
+          "claim_count",
+          "claimed_volume",
+          "cancellations",
+          "streams_active",
+          "settled_volume",
+          "refunded_volume"
+        ],
         "properties": {
-          "token": { "type": "string" },
-          "streams_created": { "type": "string" },
-          "funded_volume": { "type": "string" },
-          "claim_count": { "type": "string" },
-          "claimed_volume": { "type": "string" },
-          "cancellations": { "type": "string" },
-          "streams_active": { "type": "string", "description": "Currently active streams for the asset at read time (not windowed)." },
-          "settled_volume": { "type": "string" },
-          "refunded_volume": { "type": "string" }
+          "token": {
+            "type": "string"
+          },
+          "streams_created": {
+            "type": "string"
+          },
+          "funded_volume": {
+            "type": "string"
+          },
+          "claim_count": {
+            "type": "string"
+          },
+          "claimed_volume": {
+            "type": "string"
+          },
+          "cancellations": {
+            "type": "string"
+          },
+          "streams_active": {
+            "type": "string",
+            "description": "Currently active streams for the asset at read time (not windowed)."
+          },
+          "settled_volume": {
+            "type": "string"
+          },
+          "refunded_volume": {
+            "type": "string"
+          }
         }
       },
       "AssetAggregatesResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["view", "data", "staleness", "waited_ms"],
+        "required": [
+          "view",
+          "data",
+          "staleness",
+          "waited_ms"
+        ],
         "properties": {
-          "view": { "type": "string" },
+          "view": {
+            "type": "string"
+          },
           "data": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["window", "assets"],
+            "required": [
+              "window",
+              "assets"
+            ],
             "properties": {
               "window": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["from_ms", "to_ms", "bucket_ms"],
+                "required": [
+                  "from_ms",
+                  "to_ms",
+                  "bucket_ms"
+                ],
                 "properties": {
-                  "from_ms": { "type": ["integer", "null"] },
-                  "to_ms": { "type": ["integer", "null"] },
-                  "bucket_ms": { "type": "integer" }
+                  "from_ms": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "to_ms": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "bucket_ms": {
+                    "type": "integer"
+                  }
                 }
               },
-              "assets": { "type": "array", "items": { "$ref": "#/components/schemas/AssetAggregatesRow" } }
+              "assets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AssetAggregatesRow"
+                }
+              }
             }
           },
           "staleness": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["watermark_event_ms", "watermark_ledger", "watermark_seq", "journal_seq", "lag_events", "lag_ms", "slo_ms", "in_slo", "dirty"],
+            "required": [
+              "watermark_event_ms",
+              "watermark_ledger",
+              "watermark_seq",
+              "journal_seq",
+              "lag_events",
+              "lag_ms",
+              "slo_ms",
+              "in_slo",
+              "dirty"
+            ],
             "properties": {
-              "watermark_event_ms": { "type": "integer" },
-              "watermark_ledger": { "type": "integer" },
-              "watermark_seq": { "type": "integer" },
-              "journal_seq": { "type": "integer" },
-              "lag_events": { "type": "integer" },
-              "lag_ms": { "type": "integer" },
-              "slo_ms": { "type": "integer" },
-              "in_slo": { "type": "boolean" },
-              "dirty": { "type": "boolean" }
+              "watermark_event_ms": {
+                "type": "integer"
+              },
+              "watermark_ledger": {
+                "type": "integer"
+              },
+              "watermark_seq": {
+                "type": "integer"
+              },
+              "journal_seq": {
+                "type": "integer"
+              },
+              "lag_events": {
+                "type": "integer"
+              },
+              "lag_ms": {
+                "type": "integer"
+              },
+              "slo_ms": {
+                "type": "integer"
+              },
+              "in_slo": {
+                "type": "boolean"
+              },
+              "dirty": {
+                "type": "boolean"
+              }
             }
           },
-          "waited_ms": { "type": "integer" }
+          "waited_ms": {
+            "type": "integer"
+          }
+        }
+      },
+      "AuditSearchEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "event_type",
+          "stream_id",
+          "contract_id",
+          "ledger",
+          "ledger_closed_at",
+          "tx_hash",
+          "payload"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "stream_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ledger": {
+            "type": "integer"
+          },
+          "ledger_closed_at": {
+            "type": "string"
+          },
+          "tx_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "AuditSearchPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events",
+          "next_cursor",
+          "truncated",
+          "journal_floor_ledger",
+          "limit"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditSearchEvent"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "journal_floor_ledger": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "integer"
+          }
         }
       }
     }
