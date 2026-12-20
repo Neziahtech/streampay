@@ -841,8 +841,6 @@ export default function StreamForm({
               setContractMeta(null);
               setAssetUnverified(false);
             }}
-            disabled={busy}
-            onChange={(e) => setAsset(e.target.value as AssetChoice)}
             disabled={busy || locked}
             required
           >
