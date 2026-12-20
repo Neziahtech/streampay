@@ -112,7 +112,7 @@ export const PERSISTED_QUERIES: Record<string, PersistedQueryDefinition> = {
     }`,
   },
   ListWebhookSubscriptions: {
-    maxCost: 100,
+    maxCost: 650,
     query: `
     query ListWebhookSubscriptions {
       webhookSubscriptions { id url events status createdAt updatedAt }

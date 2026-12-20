@@ -21,7 +21,6 @@ import { resolveArgs, type FieldNode } from "./parser.js";
 
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_PAGE_SIZE = MAX_PAGE_SIZE;
-export const UNBOUNDED_LIST_FANOUT = 10;
 export const MAX_COST_NODES = 10_000;
 export const MAX_COST_DEPTH = 32;
 
@@ -45,7 +44,6 @@ const STRUCTURAL_LIST_FIELDS = new Set(["edges", "nodes"]);
 export interface CostOptions {
   maxPageSize?: number;
   defaultPageSize?: number;
-  unboundedListFanout?: number;
   maxNodes?: number;
   maxDepth?: number;
 }
@@ -117,7 +115,6 @@ export function estimateQueryCost(
   const opts: Required<CostOptions> = {
     maxPageSize: options.maxPageSize ?? MAX_PAGE_SIZE,
     defaultPageSize: options.defaultPageSize ?? DEFAULT_PAGE_SIZE,
-    unboundedListFanout: options.unboundedListFanout ?? UNBOUNDED_LIST_FANOUT,
     maxNodes: options.maxNodes ?? MAX_COST_NODES,
     maxDepth: options.maxDepth ?? MAX_COST_DEPTH,
   };
