@@ -41,7 +41,12 @@ vi.mock("@/lib/fee-observer", () => ({
   },
 }));
 
+import { LocaleProvider } from "@/lib/i18n/provider";
 import DustSweepPanel from "./DustSweepPanel";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
+}));
 
 const ADDRESS = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
@@ -100,7 +105,9 @@ async function renderPanel(
 ) {
   await act(async () => {
     root.render(
-      <DustSweepPanel streams={[]} address={ADDRESS} {...props} />
+      <LocaleProvider locale="en">
+        <DustSweepPanel streams={[]} address={ADDRESS} {...props} />
+      </LocaleProvider>
     );
   });
   await flush();

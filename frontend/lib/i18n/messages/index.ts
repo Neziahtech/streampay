@@ -150,6 +150,16 @@ export interface MessageParams {
   "trustline.unlimitedBody": { code: string };
   "trustline.unauthorized": { code: string };
   "trustline.limitLow": { code: string; headroom: string; needed: string };
+  "dust.allowedRange": { min: string; max: string };
+  "dust.capped": { count: number; cap: number };
+  "dust.total": { amount: string };
+  "dust.totalBaseUnits": { amount: string };
+  "dust.unverifiedAmount": { amount: string };
+  "dust.streamId": { id: string };
+  "dust.estimatedFee": { fee: number };
+  "dust.claimAria": { label: string; id: string };
+  "dust.snoozeAria": { label: string };
+  "dust.pageOf": { page: number; total: number };
 }
 
 export type ParamsOf<K extends MessageKey> = K extends keyof MessageParams
@@ -287,6 +297,16 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "trustline.unlimitedBody": { code: "USDC" },
   "trustline.unauthorized": { code: "USDC" },
   "trustline.limitLow": { code: "USDC", headroom: "0", needed: "5" },
+  "dust.allowedRange": { min: "1000000", max: "10000000" },
+  "dust.capped": { count: 20, cap: 20 },
+  "dust.total": { amount: "0.2000000 XLM" },
+  "dust.totalBaseUnits": { amount: "2000000" },
+  "dust.unverifiedAmount": { amount: "2000000" },
+  "dust.streamId": { id: "101" },
+  "dust.estimatedFee": { fee: 100 },
+  "dust.claimAria": { label: "0.2000000 XLM", id: "101" },
+  "dust.snoozeAria": { label: "0.2000000 XLM" },
+  "dust.pageOf": { page: 1, total: 2 },
 };
 
 /** Every key, in catalog order. Used by the snapshot suite and the CI check. */

@@ -286,7 +286,6 @@ export default function PayrollPlanningPanel({
         </label>
         <button type="button" disabled={stored.length === 0}
           onClick={() => download("payroll-roster.csv", exportRosterCsv(stored), "text/csv;charset=utf-8")}>
-          {/* i18n-ignore: export action label pending catalog entry */}Export saved roster CSV
           {t("payrollPlanning.exportRosterCsv")}
         </button>
         <button type="button" disabled={stored.length === 0}

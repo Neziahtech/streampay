@@ -30,12 +30,13 @@ import {
   snoozeDustSuggestion,
 } from "@/lib/storage";
 import { useWallet } from "@/lib/wallet-context";
+import { useT } from "@/lib/i18n/provider";
 
-const SNOOZE_OPTIONS: { label: string; ms: number }[] = [
-  { label: "1 day", ms: 24 * 60 * 60 * 1000 },
-  { label: "7 days", ms: 7 * 24 * 60 * 60 * 1000 },
-  { label: "30 days", ms: 30 * 24 * 60 * 60 * 1000 },
-];
+const SNOOZE_OPTIONS = [
+  { labelKey: "dust.snooze1Day", ms: 24 * 60 * 60 * 1000 },
+  { labelKey: "dust.snooze7Days", ms: 7 * 24 * 60 * 60 * 1000 },
+  { labelKey: "dust.snooze30Days", ms: 30 * 24 * 60 * 60 * 1000 },
+] as const;
 const FOREVER = "forever";
 
 export default function DustSweepPanel({
@@ -51,6 +52,7 @@ export default function DustSweepPanel({
   /** Optional fee override (stroops); omitted uses live fee stats. */
   feeStroops?: number | null;
 }) {
+  const t = useT();
   const { address: walletAddress } = useWallet();
   const acct = address ?? walletAddress ?? null;
   const scope = acct ? `${NETWORK_LABEL}:${acct}` : null;
@@ -206,19 +208,29 @@ export default function DustSweepPanel({
     (safePage + 1) * DUST_PAGE_SIZE
   );
 
+  const reasonText = (suggestion: DustSuggestion): string => {
+    const hasFee = suggestion.estimatedFee !== null;
+    if (suggestion.action === "claim-now") {
+      return t(hasFee ? "dust.reasonClaimFee" : "dust.reasonClaim");
+    }
+    if (suggestion.action === "ignore") {
+      return t("dust.reasonIgnoreFee");
+    }
+    return t(hasFee ? "dust.reasonWaitFee" : "dust.reasonWait");
+  };
+
   if (!acct) {
     return null; // disconnected: no stale data
   }
 
   return (
     <section className="card" aria-labelledby="dust-suggestions-heading">
-      <h2 id="dust-suggestions-heading">{/* i18n-ignore: concise feature heading pending catalog entry */}Dust suggestions</h2>
+      <h2 id="dust-suggestions-heading">{t("dust.heading")}</h2>
       <p className="muted">
-        {/* i18n-ignore: explanatory safety copy for this new feature */}Tiny residual balances across your stream assets. Suggestions only —
-        nothing is moved automatically.
+        {t("dust.intro")}
       </p>
       <div className="row">
-        <label htmlFor="dust-threshold">{/* i18n-ignore: technical unit label */}Dust threshold (base units)</label>
+        <label htmlFor="dust-threshold">{t("dust.thresholdLabel")}</label>
         <input
           id="dust-threshold"
           type="number"
@@ -231,36 +243,42 @@ export default function DustSweepPanel({
         />
       </div>
       <p className="muted" style={{ fontSize: "0.8rem" }}>
-        {/* i18n-ignore: technical range explanation */}Allowed range: {MIN_DUST_THRESHOLD.toString()} to{" "}
-        {MAX_DUST_THRESHOLD.toString()} base units (documented claim floor to
-        minimum stream deposit).
+        {t("dust.allowedRange", {
+          min: MIN_DUST_THRESHOLD.toString(),
+          max: MAX_DUST_THRESHOLD.toString(),
+        })}
       </p>
 
-      {loading && <p className="muted">{/* i18n-ignore: transient loading status */}Loading balances…</p>}
+      {loading && <p className="muted">{t("dust.loading")}</p>}
       {!loading && suggestions.length === 0 && (
-        <p className="muted">{/* i18n-ignore: empty state */}No dust balances found.</p>
+        <p className="muted">{t("dust.empty")}</p>
       )}
       {!loading && suggestions.length > 0 && (
         <>
           {capped && (
             <p className="muted">
-              {/* i18n-ignore: capped result explanation */}Showing the top {suggestions.length} suggestions (capped at{" "}
-              {MAX_DUST_SUGGESTIONS}).
+              {t("dust.capped", {
+                count: suggestions.length,
+                cap: MAX_DUST_SUGGESTIONS,
+              })}
             </p>
           )}
           {pageGroups.map((group) => {
             const code =
               group.code || (isNativeXlm(group.asset) ? "XLM" : "");
-            const heading = code || "Unverified asset";
+            const heading = code || t("dust.unverifiedAsset");
             return (
               <div key={group.asset} style={{ marginBottom: "0.75rem" }}>
                 <h3>
                   {heading}{" "}
                   <span className="muted">
-                    {/* i18n-ignore: aggregate label */}total{" "}
                     {code
-                      ? `${formatAmount(group.total, group.decimals ?? 7)} ${code}`
-                      : `${group.total.toString()} base units`}
+                      ? t("dust.total", {
+                          amount: `${formatAmount(group.total, group.decimals ?? 7)} ${code}`,
+                        })
+                      : t("dust.totalBaseUnits", {
+                          amount: group.total.toString(),
+                        })}
                   </span>
                 </h3>
                 <ul>
@@ -273,7 +291,9 @@ export default function DustSweepPanel({
                           suggestion.amount,
                           suggestion.decimals ?? 7
                         )} ${rowCode}`
-                      : `${suggestion.amount.toString()} (unverified)`;
+                      : t("dust.unverifiedAmount", {
+                          amount: suggestion.amount.toString(),
+                        });
                     return (
                       <li
                         key={suggestion.streamId || suggestion.asset}
@@ -284,17 +304,19 @@ export default function DustSweepPanel({
                           {suggestion.streamId && (
                             <span className="muted">
                               {" "}
-                              {/* i18n-ignore: stream identifier label */}· stream #{suggestion.streamId}
+                              {t("dust.streamId", { id: suggestion.streamId })}
                             </span>
                           )}
                           {suggestion.unverified && (
-                            <span className="muted">{/* i18n-ignore: asset verification status */} · unverified asset</span>
+                            <span className="muted"> {t("dust.unverified")}</span>
                           )}
                         </div>
-                        <div className="muted">{suggestion.reason}</div>
+                        <div className="muted">{reasonText(suggestion)}</div>
                         {suggestion.estimatedFee !== null && (
                           <div className="muted">
-                            {/* i18n-ignore: technical fee label */}Estimated fee: {suggestion.estimatedFee} stroops
+                            {t("dust.estimatedFee", {
+                              fee: suggestion.estimatedFee,
+                            })}
                           </div>
                         )}
                         <div className="row">
@@ -309,9 +331,9 @@ export default function DustSweepPanel({
                                     suggestion.amount
                                   )
                                 }
-                                aria-label={`Claim ${label} from stream #${suggestion.streamId}`}
+                                aria-label={t("dust.claimAria", { label, id: suggestion.streamId })}
                               >
-                                {/* i18n-ignore: action label */}Claim
+                                {t("dust.claim")}
                               </button>
                             )}
                           <button
@@ -325,10 +347,10 @@ export default function DustSweepPanel({
                               setDismissedTick((x) => x + 1);
                             }}
                           >
-                            {/* i18n-ignore: action label */}Dismiss
+                            {t("dust.dismiss")}
                           </button>
                           <select
-                            aria-label={`Snooze suggestion for ${label}`}
+                            aria-label={t("dust.snoozeAria", { label })}
                             onChange={(e) => {
                               const value = e.target.value;
                               if (!value) return;
@@ -342,14 +364,14 @@ export default function DustSweepPanel({
                             defaultValue=""
                           >
                             <option value="" disabled>
-                              {/* i18n-ignore: select placeholder */}Snooze…
+                              {t("dust.snooze")}
                             </option>
                             {SNOOZE_OPTIONS.map((option) => (
-                              <option key={option.label} value={option.ms}>
-                                {option.label}
+                              <option key={option.labelKey} value={option.ms}>
+                                {t(option.labelKey)}
                               </option>
                             ))}
-                            <option value={FOREVER}>{/* i18n-ignore: select option */}Forever</option>
+                            <option value={FOREVER}>{t("dust.forever")}</option>
                           </select>
                         </div>
                       </li>
@@ -366,25 +388,24 @@ export default function DustSweepPanel({
                 disabled={safePage === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               >
-                {/* i18n-ignore: pagination action */}Previous page
+                {t("dust.previousPage")}
               </button>
               <span className="muted">
-                {/* i18n-ignore: pagination status */}Page {safePage + 1} of {totalPages}
+                {t("dust.pageOf", { page: safePage + 1, total: totalPages })}
               </span>
               <button
                 type="button"
                 disabled={safePage >= totalPages - 1}
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
               >
-                {/* i18n-ignore: pagination action */}Next page
+                {t("dust.nextPage")}
               </button>
             </div>
           )}
         </>
       )}
       <p className="muted" style={{ fontSize: "0.8rem" }}>
-        {/* i18n-ignore: transaction safety explanation */}Claiming uses the existing withdrawal flow for the exact stream and
-        amount shown. It requires an explicit wallet signature.
+        {t("dust.safety")}
       </p>
     </section>
   );
