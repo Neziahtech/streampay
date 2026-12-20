@@ -56,6 +56,7 @@ import DiscoveryConsentModal from "@/components/DiscoveryConsentModal";
 import PaymentShareActions from "@/components/PaymentShareActions";
 import FxSlippageGuardPanel from "@/components/FxSlippageGuardPanel";
 import OfframpRecoveryPanel from "@/components/OfframpRecoveryPanel";
+import Sep24WithdrawalPanel from "@/components/Sep24WithdrawalPanel";
 import OfframpRulesSection from "@/components/OfframpRulesSection";
 import TravelRulePanel from "@/components/TravelRulePanel";
 import { encodePaymentLinkRef } from "@/lib/payment-link";
@@ -691,7 +692,7 @@ export default function StreamDetailClient() {
           address={address}
           networkLabel={NETWORK_LABEL}
           streamStatus={stream.status}
-          available={available}
+         
           withdrawn={withdrawn}
           assetCode={assetMeta?.code}
           assetDecimals={assetMeta?.decimals}
@@ -774,6 +775,7 @@ export default function StreamDetailClient() {
           amount !== "" && /^\d+$/.test(amount) ? BigInt(amount) : available
         }
       />
+      {isRecipient && address && <Sep24WithdrawalPanel streamId={streamId} address={address} assetCode={assetMeta?.code} decimals={assetMeta?.decimals} signTransaction={signTransaction} />}
       <OfframpRecoveryPanel
         streamId={streamId}
         assetCode={assetMeta?.code}

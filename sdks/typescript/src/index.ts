@@ -55,8 +55,19 @@ export type {
   RetryStage,
   SubmitRetryPolicy,
 } from "./retry.js";
-export { collectPages } from "./pagination.js";
-export type { IndexRole } from "./pagination.js";
+export {
+  MAX_CLAIM_ALL_CHUNK,
+  collectPages,
+  iterateRecipientStreams,
+  planClaimAll,
+} from "./pagination.js";
+export type {
+  DuplicateStreamPolicy,
+  IndexRole,
+  IterateRecipientStreamsOptions,
+  PlanClaimAllOptions,
+  RecipientStreamsPageSource,
+} from "./pagination.js";
 export {
   SDK_VERSION,
   Telemetry,
@@ -98,3 +109,24 @@ export type {
   WalletStandardRegistrySource,
   WalletTransactionOptions,
 } from "./wallet-standard.js";
+export {
+  OfframpClient,
+  OfframpError,
+  formatOfframpAmount,
+  mapSep24Status,
+  normalizeSep38Quote,
+  parseStellarToml,
+  verifySep10Challenge,
+} from "./offramp.js";
+export type {
+  AnchorEndpoints,
+  NormalizedSep24Status,
+  OfframpClientOptions,
+  OfframpErrorCode,
+  Sep10Signer,
+  Sep24Transaction,
+  Sep24WithdrawCapability,
+  Sep24WithdrawInitiation,
+  Sep38IndicativeQuote,
+  VerifySep10ChallengeInput,
+} from "./offramp.js";
