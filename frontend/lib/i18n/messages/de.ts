@@ -1383,7 +1383,7 @@ export const de: Record<MessageKey, string> = {
   "cashOut.heading": "{asset} über {anchor}",
   "cashOut.prefAria": "Auszahlungseinstellung {heading}",
   "cashOut.usualAmount": "Üblicher Betrag: {amount} {asset}",
-  "cashOut.snapshotSummary": " · Gebühr {fee} {asset}, Limits {min}–{max}",
+  "cashOut.snapshotSummary": "Gebühr {fee} {asset}, Limits {min}–{max}",
   "cashOut.checking": "Aktuelle Konditionen werden geprüft…",
   "cashOut.unverified": "Die aktuellen Konditionen konnten nicht geprüft werden. Deine gespeicherten Konditionen bleiben unverändert.",
   "cashOut.delisted": "{asset} ist bei {anchor} nicht mehr verfügbar. Du kannst es trotzdem versuchen; das aktuelle Angebot entscheidet.",

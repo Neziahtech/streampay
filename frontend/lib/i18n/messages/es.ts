@@ -1394,7 +1394,7 @@ export const es: Record<MessageKey, string> = {
   "cashOut.heading": "{asset} mediante {anchor}",
   "cashOut.prefAria": "Preferencia de retiro {heading}",
   "cashOut.usualAmount": "Importe habitual: {amount} {asset}",
-  "cashOut.snapshotSummary": " · comisión {fee} {asset}, límites {min}–{max}",
+  "cashOut.snapshotSummary": "comisión {fee} {asset}, límites {min}–{max}",
   "cashOut.checking": "Comprobando las condiciones actuales…",
   "cashOut.unverified": "No se pudieron verificar las condiciones actuales. Tus condiciones guardadas no han cambiado.",
   "cashOut.delisted": "{asset} ya no está disponible en {anchor}. Aún puedes intentarlo; decide la cotización en vivo.",

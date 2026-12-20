@@ -1389,7 +1389,7 @@ export const en = {
   "cashOut.heading": "{asset} via {anchor}",
   "cashOut.prefAria": "Cash-out preference {heading}",
   "cashOut.usualAmount": "Usual amount: {amount} {asset}",
-  "cashOut.snapshotSummary": " · fee {fee} {asset}, limits {min}–{max}",
+  "cashOut.snapshotSummary": "fee {fee} {asset}, limits {min}–{max}",
   "cashOut.checking": "Checking current terms…",
   "cashOut.unverified": "Couldn't verify current terms. Your saved terms are unchanged.",
   "cashOut.delisted": "{asset} is no longer available from {anchor}. You can still try a cash-out; the live quote decides.",

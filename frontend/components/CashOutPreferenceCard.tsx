@@ -60,12 +60,12 @@ export default function CashOutPreferenceCard({
       <p>
         {t("cashOut.usualAmount", { amount: formatTermAmount(typicalAmount), asset })}
         {snapshot
-          ? t("cashOut.snapshotSummary", {
+          ? ` · ${t("cashOut.snapshotSummary", {
               fee: formatTermAmount(effectiveFee(snapshot, typicalAmount)),
               asset,
               min: formatTermAmount(snapshot.minAmount),
               max: formatTermAmount(snapshot.maxAmount),
-            })
+            })}`
           : ""}
       </p>
 
