@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import type { AnalyticsStream } from "@/lib/analytics";
+import { useT } from "@/lib/i18n/provider";
 import {
   addManualItem,
   BOUNDARY_COPY,
@@ -106,6 +107,7 @@ function EvidenceChecklistInner({
   isStaleFallback = false,
   storage,
 }: EvidenceChecklistProps) {
+  const t = useT();
   const scope = useMemo(
     () => ({ address: address.trim(), network }),
     [address, network]
@@ -254,13 +256,13 @@ function EvidenceChecklistInner({
       aria-labelledby="evidence-checklist-heading"
     >
       <h2 id="evidence-checklist-heading" style={{ marginTop: 0 }}>
-        Payroll Compliance Evidence Checklist
+        {t("evidenceChecklist.title")}
       </h2>
 
       {/* Step 4: Boundary copy — always visibly rendered */}
       <div
         role="note"
-        aria-label="Scope and privacy notice"
+        aria-label={t("evidenceChecklist.boundaryAria")}
         style={{
           padding: "12px 14px",
           borderRadius: 8,
@@ -279,15 +281,14 @@ function EvidenceChecklistInner({
 
       {!scope.address ? (
         <p className="muted">
-          Connect a wallet or enter a Stellar address above to create and manage
-          per-period compliance checklists.
+          {t("evidenceChecklist.connectPrompt")}
         </p>
       ) : (
         <>
           {/* Create-period form with monthly preset */}
           <form
             onSubmit={handleCreatePeriod}
-            aria-label="Create compliance period"
+            aria-label={t("evidenceChecklist.createPeriodAria")}
             style={{
               padding: "12px 14px",
               borderRadius: 8,
@@ -298,7 +299,7 @@ function EvidenceChecklistInner({
           >
             <div className="row" style={{ alignItems: "end" }}>
               <div>
-                <label htmlFor="checklist-month-preset">Monthly preset</label>
+                <label htmlFor="checklist-month-preset">{t("evidenceChecklist.monthlyPreset")}</label>
                 <input
                   id="checklist-month-preset"
                   type="month"
@@ -320,25 +321,25 @@ function EvidenceChecklistInner({
                   className="page-btn"
                   onClick={applyMonthlyPreset}
                 >
-                  Apply monthly preset
+                  {t("evidenceChecklist.applyMonthlyPreset")}
                 </button>
               </div>
             </div>
 
             <div className="row" style={{ alignItems: "end", marginTop: 8 }}>
               <div>
-                <label htmlFor="checklist-period-label">Period label</label>
+                <label htmlFor="checklist-period-label">{t("evidenceChecklist.periodLabel")}</label>
                 <input
                   id="checklist-period-label"
                   type="text"
-                  placeholder="e.g. 2026-03 Payroll"
+                  placeholder={t("evidenceChecklist.periodLabelPlaceholder")}
                   value={labelInput}
                   onChange={(e) => setLabelInput(e.target.value)}
                   maxLength={MAX_LABEL_LENGTH + 10}
                 />
               </div>
               <div>
-                <label htmlFor="checklist-period-start">Start date</label>
+                <label htmlFor="checklist-period-start">{t("evidenceChecklist.startDate")}</label>
                 <input
                   id="checklist-period-start"
                   type="date"
@@ -355,7 +356,7 @@ function EvidenceChecklistInner({
                 />
               </div>
               <div>
-                <label htmlFor="checklist-period-end">End date</label>
+                <label htmlFor="checklist-period-end">{t("evidenceChecklist.endDate")}</label>
                 <input
                   id="checklist-period-end"
                   type="date"
@@ -372,7 +373,7 @@ function EvidenceChecklistInner({
                 />
               </div>
               <div style={{ flex: "0 0 auto", minWidth: "auto" }}>
-                <button type="submit">Create period</button>
+                <button type="submit">{t("evidenceChecklist.createPeriod")}</button>
               </div>
             </div>
 
@@ -387,7 +388,7 @@ function EvidenceChecklistInner({
           {periods.length > 0 && (
             <div
               role="region"
-              aria-label="Saved compliance periods"
+              aria-label={t("evidenceChecklist.savedPeriodsAria")}
               style={{
                 display: "flex",
                 flexWrap: "wrap",
@@ -421,7 +422,7 @@ function EvidenceChecklistInner({
             <div>
               {/* Summary bar */}
               <div
-                aria-label="Period completion summary"
+                aria-label={t("evidenceChecklist.summaryAria")}
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
@@ -437,12 +438,17 @@ function EvidenceChecklistInner({
               >
                 <div>
                   <p style={{ margin: 0, fontWeight: 700, fontSize: "1rem" }}>
-                    {summary.completed} of {summary.total} complete
+                    {t("evidenceChecklist.completionCount", {
+                      completed: summary.completed,
+                      total: summary.total,
+                    })}
                   </p>
                   {summary.outstandingCount > 0 ? (
                     <div style={{ marginTop: 6 }}>
                       <span className="muted">
-                        Outstanding ({summary.outstandingCount}):
+                        {t("evidenceChecklist.outstandingCount", {
+                          count: summary.outstandingCount,
+                        })}
                       </span>
                       <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: "0.85rem" }}>
                         {summary.outstandingItems.map(({ item, status }) => (
@@ -454,7 +460,7 @@ function EvidenceChecklistInner({
                     </div>
                   ) : (
                     <p className="ok" style={{ margin: "4px 0 0" }}>
-                      All checklist items resolved for this period.
+                      {t("evidenceChecklist.allResolved")}
                     </p>
                   )}
                 </div>
@@ -463,14 +469,13 @@ function EvidenceChecklistInner({
                   className="page-btn"
                   onClick={() => handleDeletePeriod(activePeriod.id)}
                 >
-                  Delete period
+                  {t("evidenceChecklist.deletePeriod")}
                 </button>
               </div>
 
               {!indexerAvailable && (
                 <p className="warn" role="status" style={{ marginBottom: "0.75rem" }}>
-                  ⚠ Indexer data is currently unavailable. Auto items are marked
-                  Unknown (stale); manual items remain fully operable.
+                  {t("evidenceChecklist.indexerUnavailable")}
                 </p>
               )}
 
@@ -583,7 +588,7 @@ function EvidenceChecklistInner({
                                 aria-label={`Remove ${item.label}`}
                                 onClick={() => handleRemoveItem(item)}
                               >
-                                Remove
+                                {t("evidenceChecklist.removeItem")}
                               </button>
                             </>
                           )}
@@ -609,12 +614,16 @@ function EvidenceChecklistInner({
                       >
                         <div style={{ flex: 1, minWidth: 200 }}>
                           <label htmlFor={`note-${item.id}`} style={{ marginTop: 0 }}>
-                            Note for {item.label} ({noteValue.length}/{MAX_NOTE_LENGTH})
+                            {t("evidenceChecklist.noteFor", {
+                              label: item.label,
+                              length: noteValue.length,
+                              max: MAX_NOTE_LENGTH,
+                            })}
                           </label>
                           <input
                             id={`note-${item.id}`}
                             type="text"
-                            placeholder="Add local-only operator note (no personal data)"
+                            placeholder={t("evidenceChecklist.notePlaceholder")}
                             value={noteValue}
                             onChange={(e) =>
                               setNoteDrafts((prev) => ({
@@ -629,7 +638,7 @@ function EvidenceChecklistInner({
                           className="page-btn"
                           onClick={() => handleSaveNote(item)}
                         >
-                          Save note
+                          {t("evidenceChecklist.saveNote")}
                         </button>
                       </div>
                       {noteErr && (
@@ -645,7 +654,7 @@ function EvidenceChecklistInner({
               {/* Add manual item */}
               <form
                 onSubmit={handleAddManualItem}
-                aria-label="Add manual checklist item"
+                aria-label={t("evidenceChecklist.addManualLabel")}
                 style={{
                   display: "flex",
                   gap: 8,
@@ -656,23 +665,22 @@ function EvidenceChecklistInner({
               >
                 <div style={{ flex: 1, minWidth: 220 }}>
                   <label htmlFor="checklist-new-manual-item">
-                    Add manual checklist item
+                    {t("evidenceChecklist.addManualLabel")}
                   </label>
                   <input
                     id="checklist-new-manual-item"
                     type="text"
-                    placeholder="e.g. Board payroll summary archived"
+                    placeholder={t("evidenceChecklist.addManualPlaceholder")}
                     value={newItemLabel}
                     onChange={(e) => setNewItemLabel(e.target.value)}
                   />
                 </div>
-                <button type="submit">Add item</button>
+                <button type="submit">{t("evidenceChecklist.addItem")}</button>
               </form>
             </div>
           ) : (
             <p className="muted">
-              No compliance periods yet. Use the monthly preset or enter custom
-              dates above to start a checklist.
+              {t("evidenceChecklist.noPeriods")}
             </p>
           )}
         </>

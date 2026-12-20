@@ -150,6 +150,9 @@ export interface MessageParams {
   "trustline.unlimitedBody": { code: string };
   "trustline.unauthorized": { code: string };
   "trustline.limitLow": { code: string; headroom: string; needed: string };
+  "evidenceChecklist.completionCount": { completed: number; total: number };
+  "evidenceChecklist.outstandingCount": { count: number };
+  "evidenceChecklist.noteFor": { label: string; length: number; max: number };
 }
 
 export type ParamsOf<K extends MessageKey> = K extends keyof MessageParams
@@ -287,6 +290,9 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "trustline.unlimitedBody": { code: "USDC" },
   "trustline.unauthorized": { code: "USDC" },
   "trustline.limitLow": { code: "USDC", headroom: "0", needed: "5" },
+  "evidenceChecklist.completionCount": { completed: 3, total: 5 },
+  "evidenceChecklist.outstandingCount": { count: 2 },
+  "evidenceChecklist.noteFor": { label: "Exceptions noted", length: 12, max: 500 },
 };
 
 /** Every key, in catalog order. Used by the snapshot suite and the CI check. */

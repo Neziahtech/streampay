@@ -3,8 +3,13 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Keypair } from "@stellar/stellar-sdk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EvidenceChecklist from "./EvidenceChecklist";
+import { LocaleProvider } from "@/lib/i18n/provider";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 import {
   BOUNDARY_COPY,
   type StorageLike,
@@ -102,13 +107,15 @@ describe("EvidenceChecklist", () => {
 
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[cleanStream]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[cleanStream]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
 
@@ -135,13 +142,15 @@ describe("EvidenceChecklist", () => {
   it("12. checking, N/A, noting, adding, and removing items update the UI and summary", async () => {
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
 
@@ -209,13 +218,15 @@ describe("EvidenceChecklist", () => {
   it("13. renders the boundary copy and sensitive-data warning visibly", async () => {
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
 
@@ -227,13 +238,15 @@ describe("EvidenceChecklist", () => {
   it("14. indexer unavailable shows Unknown on auto items while manual items remain operable", async () => {
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={false}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={false}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
 
@@ -258,13 +271,15 @@ describe("EvidenceChecklist", () => {
 
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
 
@@ -284,13 +299,15 @@ describe("EvidenceChecklist", () => {
     // Switch to Wallet B on the same storage -> Wallet A's period & note must not leak
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={walletB}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={walletB}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
     expect(container.textContent).not.toContain("2026-03 Payroll");
@@ -300,13 +317,15 @@ describe("EvidenceChecklist", () => {
     // Switch back to Wallet A on public network -> testnet period must not leak
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="public"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="public"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
     expect(container.textContent).not.toContain("2026-03 Payroll");
@@ -315,13 +334,15 @@ describe("EvidenceChecklist", () => {
     // Switch back to Wallet A on testnet -> original period & note are restored
     await act(async () => {
       root.render(
-        <EvidenceChecklist
-          address={WALLET}
-          network="testnet"
-          streams={[]}
-          indexerAvailable={true}
-          storage={storage}
-        />
+        <LocaleProvider locale="en">
+          <EvidenceChecklist
+            address={WALLET}
+            network="testnet"
+            streams={[]}
+            indexerAvailable={true}
+            storage={storage}
+          />
+        </LocaleProvider>
       );
     });
     expect(container.textContent).toContain("2026-03 Payroll");
