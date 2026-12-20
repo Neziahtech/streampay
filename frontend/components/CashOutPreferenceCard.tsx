@@ -6,6 +6,8 @@
  * never blocks a cash-out, and the live quote at confirmation is authoritative.
  */
 
+import { useT } from "@/lib/i18n/provider";
+import type { Formatter } from "@/lib/i18n/format";
 import {
   effectiveFee,
   feeShape,
@@ -16,22 +18,23 @@ import {
   type TermsAlert,
 } from "@/lib/offramp/preference-terms";
 
-function alertText(a: TermsAlert, asset: string): string {
+function alertText(t: Formatter, a: TermsAlert, asset: string): string {
   switch (a.kind) {
     case "fee-increase":
-      return `Fee at your usual amount rose from ${formatTermAmount(a.oldFee)} to ${formatTermAmount(a.newFee)} ${asset}.`;
+      return t("cashOut.feeIncrease", { oldFee: formatTermAmount(a.oldFee), newFee: formatTermAmount(a.newFee), asset });
     case "max-below-typical":
-      return `Maximum cash-out dropped from ${formatTermAmount(a.oldMax)} to ${formatTermAmount(a.newMax)} ${asset}, below your usual amount.`;
+      return t("cashOut.maxBelow", { oldMax: formatTermAmount(a.oldMax), newMax: formatTermAmount(a.newMax), asset });
     case "min-above-typical":
-      return `Minimum cash-out rose from ${formatTermAmount(a.oldMin)} to ${formatTermAmount(a.newMin)} ${asset}, above your usual amount.`;
+      return t("cashOut.minAbove", { oldMin: formatTermAmount(a.oldMin), newMin: formatTermAmount(a.newMin), asset });
   }
 }
 
 export function summarizeAlerts(
+  t: Formatter,
   alerts: TermsAlert[],
   asset: string
 ): string {
-  return alerts.map((a) => alertText(a, asset)).join(" ");
+  return alerts.map((a) => alertText(t, a, asset)).join(" ");
 }
 
 export interface CashOutPreferenceCardProps {
@@ -47,44 +50,49 @@ export default function CashOutPreferenceCard({
   onKeep,
   onUpdateSnapshot,
 }: CashOutPreferenceCardProps) {
+  const t = useT();
   const { anchorId, asset, typicalAmount, snapshot } = preference;
-  const heading = `${asset} via ${anchorId}`;
+  const heading = t("cashOut.heading", { asset, anchor: anchorId });
 
   return (
-    <section aria-label={`Cash-out preference ${heading}`} data-testid="cashout-pref">
+    <section aria-label={t("cashOut.prefAria", { heading })} data-testid="cashout-pref">
       <h3>{heading}</h3>
       <p>
-        Usual amount: {formatTermAmount(typicalAmount)} {asset}
+        {t("cashOut.usualAmount", { amount: formatTermAmount(typicalAmount), asset })}
         {snapshot
-          ? ` · fee ${formatTermAmount(effectiveFee(snapshot, typicalAmount))} ${asset}, limits ${formatTermAmount(snapshot.minAmount)}–${formatTermAmount(snapshot.maxAmount)}`
+          ? t("cashOut.snapshotSummary", {
+              fee: formatTermAmount(effectiveFee(snapshot, typicalAmount)),
+              asset,
+              min: formatTermAmount(snapshot.minAmount),
+              max: formatTermAmount(snapshot.maxAmount),
+            })
           : ""}
       </p>
 
       {check === "loading" ? (
-        <p role="status">Checking current terms…</p>
+        <p role="status">{t("cashOut.checking")}</p>
       ) : check.status === "unverified" ? (
         <p role="status" data-testid="cashout-unverified">
-          Couldn&apos;t verify current terms. Your saved terms are unchanged.
+          {t("cashOut.unverified")}
         </p>
       ) : check.status === "delisted" ? (
         <p role="alert" data-testid="cashout-delisted">
-          {asset} is no longer available from {anchorId}. You can still try a cash-out; the live quote decides.
+          {t("cashOut.delisted", { asset, anchor: anchorId })}
         </p>
       ) : check.status === "changed" && snapshot ? (
         <div role="alert" data-testid="cashout-alert">
-          <p>{summarizeAlerts(check.diff.alerts, asset)}</p>
+          <p>{summarizeAlerts(t, check.diff.alerts, asset)}</p>
           {check.diff.representationChanged && (
             <p>
-              The anchor changed how it charges fees ({feeShape(snapshot)} → {feeShape(check.current)}), so
-              we compare the effective fee at your usual amount.
+              {t("cashOut.feeShapeChanged", { from: feeShape(snapshot), to: feeShape(check.current) })}
             </p>
           )}
-          <p>This is only a heads-up: you can still cash out, and the live quote at confirmation is what applies.</p>
+          <p>{t("cashOut.advisory")}</p>
           <button type="button" onClick={onKeep}>
-            Keep
+            {t("cashOut.keep")}
           </button>{" "}
           <button type="button" onClick={() => onUpdateSnapshot(check.current)}>
-            Update snapshot
+            {t("cashOut.updateSnapshot")}
           </button>
         </div>
       ) : null}

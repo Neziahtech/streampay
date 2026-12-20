@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import CashOutPreferenceCard, { summarizeAlerts } from "@/components/CashOutPreferenceCard";
 import { useToast } from "@/components/toast";
+import { useT } from "@/lib/i18n/provider";
 import { fetchAnchorTerms, type TermsFetcher } from "@/lib/offramp/anchor-terms";
 import {
   createPreference,
@@ -33,6 +34,7 @@ export default function CashOutPreferences({
   now?: () => number;
 }) {
   const toast = useToast();
+  const t = useT();
   const [prefs, setPrefs] = useState<CashOutPreference[]>([]);
   const [checks, setChecks] = useState<Checks>({});
   const [kept, setKept] = useState<Set<string>>(new Set());
@@ -68,28 +70,32 @@ export default function CashOutPreferences({
         setChecks((c) => ({ ...c, [p.id]: check }));
         if (check.status === "changed") {
           toast.info(
-            `${p.asset} via ${p.anchorId}: ${summarizeAlerts(check.diff.alerts, p.asset)}`,
+            t("cashOut.toast", {
+              asset: p.asset,
+              anchor: p.anchorId,
+              summary: summarizeAlerts(t, check.diff.alerts, p.asset),
+            }),
             8000,
             `cashout-terms:${p.id}`
           );
         }
       })
     );
-  }, [fetchTerms, now, toast]);
+  }, [fetchTerms, now, toast, t]);
 
   async function onAdd(e: React.FormEvent) {
     e.preventDefault();
     const typicalAmount = Number(form.typical);
     if (!form.anchorId || !form.transferServer || !form.asset || !(typicalAmount > 0)) {
-      setFormError("Fill in every field; the usual amount must be above zero.");
+      setFormError(t("cashOut.formFill"));
       return;
     }
     const lookup = await fetchTerms(form.transferServer, form.asset);
     if (lookup.status !== "ok") {
       setFormError(
         lookup.status === "delisted"
-          ? `${form.asset} isn't offered by that anchor.`
-          : "Couldn't read that anchor's terms, so nothing was saved."
+          ? t("cashOut.formDelisted", { asset: form.asset })
+          : t("cashOut.formUnreadable")
       );
       return;
     }
@@ -112,7 +118,7 @@ export default function CashOutPreferences({
 
   return (
     <div>
-      {prefs.length === 0 && <p>No saved cash-out preferences yet.</p>}
+      {prefs.length === 0 && <p>{t("cashOut.empty")}</p>}
       {prefs.map((p) => {
         const check = checks[p.id] ?? "loading";
         // "Keep" hides the banner for this visit only; nothing is persisted.
@@ -129,13 +135,13 @@ export default function CashOutPreferences({
         );
       })}
 
-      <form onSubmit={onAdd} aria-label="Save a cash-out preference">
+      <form onSubmit={onAdd} aria-label={t("cashOut.formAria")}>
         <label>
-          Anchor name
+          {t("cashOut.fieldAnchor")}
           <input value={form.anchorId} onChange={(e) => setForm({ ...form, anchorId: e.target.value })} />
         </label>
         <label>
-          Transfer server URL
+          {t("cashOut.fieldServer")}
           <input
             type="url"
             value={form.transferServer}
@@ -143,18 +149,18 @@ export default function CashOutPreferences({
           />
         </label>
         <label>
-          Asset code
+          {t("cashOut.fieldAsset")}
           <input value={form.asset} onChange={(e) => setForm({ ...form, asset: e.target.value })} />
         </label>
         <label>
-          Usual cash-out amount
+          {t("cashOut.fieldAmount")}
           <input
             inputMode="decimal"
             value={form.typical}
             onChange={(e) => setForm({ ...form, typical: e.target.value })}
           />
         </label>
-        <button type="submit">Save preference</button>
+        <button type="submit">{t("cashOut.save")}</button>
         {formError && <p role="alert">{formError}</p>}
       </form>
     </div>

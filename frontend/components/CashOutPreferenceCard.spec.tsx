@@ -4,13 +4,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/lib/i18n/provider";
 import CashOutPreferenceCard from "./CashOutPreferenceCard";
 import CashOutPreferences from "./CashOutPreferences";
 import type { AnchorTerms, CashOutPreference } from "@/lib/offramp/preference-terms";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ refresh: () => {} }) }));
 
 const base: AnchorTerms = { feeFixed: 1, feePercent: 0.5, minAmount: 10, maxAmount: 1000 };
 const worse: AnchorTerms = { ...base, feeFixed: 3, maxAmount: 50 };
@@ -37,6 +38,7 @@ afterEach(() => {
   container.remove();
 });
 
+const show = (node: React.ReactNode) => root.render(<LocaleProvider locale="en">{node}</LocaleProvider>);
 const click = (label: string, scope: ParentNode = container) => {
   const btn = Array.from(scope.querySelectorAll("button")).find((b) => b.textContent === label)!;
   act(() => btn.click());
@@ -48,7 +50,7 @@ describe("CashOutPreferenceCard", () => {
     const onKeep = vi.fn();
     const onUpdate = vi.fn();
     act(() =>
-      root.render(
+      show(
         <CashOutPreferenceCard
           preference={pref("a")}
           check={{
@@ -79,13 +81,13 @@ describe("CashOutPreferenceCard", () => {
 
   it("shows distinct unverified and delisted states", () => {
     act(() =>
-      root.render(
+      show(
         <CashOutPreferenceCard preference={pref("a")} check={{ status: "unverified" }} onKeep={vi.fn()} onUpdateSnapshot={vi.fn()} />
       )
     );
     expect(container.textContent).toContain("Couldn't verify current terms");
     act(() =>
-      root.render(
+      show(
         <CashOutPreferenceCard preference={pref("a")} check={{ status: "delisted" }} onKeep={vi.fn()} onUpdateSnapshot={vi.fn()} />
       )
     );
@@ -95,7 +97,7 @@ describe("CashOutPreferenceCard", () => {
 
   it("renders nothing alarming for unchanged terms", () => {
     act(() =>
-      root.render(
+      show(
         <CashOutPreferenceCard preference={pref("a")} check={{ status: "ok" }} onKeep={vi.fn()} onUpdateSnapshot={vi.fn()} />
       )
     );
@@ -113,7 +115,7 @@ describe("CashOutPreferences acknowledge flow", () => {
   it("acknowledges per preference, persists, and re-alerts after dismiss-only", async () => {
     seed("a", "b");
     const fetchTerms = vi.fn(async () => ({ status: "ok" as const, terms: worse }));
-    act(() => root.render(<CashOutPreferences fetchTerms={fetchTerms} now={() => 42} />));
+    act(() => show(<CashOutPreferences fetchTerms={fetchTerms} now={() => 42} />));
     await flush();
     expect(container.querySelectorAll('[data-testid="cashout-alert"]')).toHaveLength(2);
 
@@ -132,7 +134,7 @@ describe("CashOutPreferences acknowledge flow", () => {
     // ...so the next visit alerts for "b" again, and not for "a".
     act(() => root.unmount());
     root = createRoot(container);
-    act(() => root.render(<CashOutPreferences fetchTerms={fetchTerms} now={() => 43} />));
+    act(() => show(<CashOutPreferences fetchTerms={fetchTerms} now={() => 43} />));
     await flush();
     const alerts = container.querySelectorAll('[data-testid="cashout-alert"]');
     expect(alerts).toHaveLength(1);
@@ -143,7 +145,7 @@ describe("CashOutPreferences acknowledge flow", () => {
     const legacy = { ...pref("a"), snapshot: undefined };
     window.localStorage.setItem("streampay:testnet:cashOutPreferences", JSON.stringify([legacy]));
     act(() =>
-      root.render(
+      show(
         <CashOutPreferences fetchTerms={async () => ({ status: "ok", terms: worse })} now={() => 7} />
       )
     );
