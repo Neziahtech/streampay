@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "node scripts/check-theme-colors.mjs && eslint .",
+    "lint": "node scripts/check-theme-colors.mjs && npm run lint:i18n && eslint .",
+    "lint:i18n": "node scripts/check-i18n-strings.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test && vitest run",
     "test:contrast": "node scripts/check-contrast.mjs",
@@ -40,6 +41,8 @@
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@storybook/nextjs-vite": "11.0.2",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/jsdom": "30.0.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

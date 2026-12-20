@@ -1,15 +1,33 @@
 # Contract Wasm size (issue #58)
 
-**Current state: core `streampay_contract.wasm` 124,705 bytes against the
-130,048-byte budget (`WASM_SIZE_BUDGET_KB` = 127), 5,343 B of headroom;
-`stream_admin.wasm` 97,485 bytes against the 106,496-byte admin budget
-(`STREAM_ADMIN_WASM_SIZE_BUDGET_KB` = 104), 9,011 B of headroom** — measured
-on the current pinned toolchain (`stellar-cli 30.0.1`, `rustc 1.99.1`). The
-#441 split's original `stellar-cli 28.1.0` measurement was 126,843 B core /
-98,564 B admin and both are still under the same gates — see
-[The split](#the-split-441-core--stream-admin-171161-b--126843-b),
-[Admin size gate — issue #833](#admin-size-gate--issue-833) and
+**Current state: core `streampay_contract.wasm` 129,021 bytes against the
+130,048-byte budget (`WASM_SIZE_BUDGET_KB` = 127), 1,027 B of headroom;
+`stream_admin.wasm` 119,410 bytes against its 122,880-byte budget
+(`ADMIN_WASM_SIZE_BUDGET_KB` = 120), 3,470 B of headroom.** Batch creation
+(`create_streams` / `create_streams_batch`), stream templates
+(`approve_template` / `instantiate_template` / `get_template` /
+`get_stream_lineage` / `is_template_deprecated`) and hook registration
+(`register_hook` / `unregister_hook` / `get_hook`) moved from core to
+stream-admin to bring core back under budget (137,705 B before the move;
+removal alone measured 126,844 B, the admin-gated hook setters core keeps
+add the rest). Admin loops the core's `create_stream_with_oracle` for batch
+creation and forwards hook registration to core's `admin_set_hook` /
+`admin_unset_hook` / `admin_get_hook`; template storage and lineage now
+live in admin. The admin budget was raised 112 → 120 KiB for this move —
+still 11,667 B under the 128 KiB protocol ceiling. See
+[The split](#the-split-441-core--stream-admin-171161-b--126843-b) and
 `docs/SPLIT_DESIGN.md`.
+
+**Admin gate:** `stream_admin.wasm` is gated by
+`scripts/check_wasm_size.sh` (`npm run wasm:size`, also run by
+`scripts/deploy_testnet.sh` after building both artifacts) against the
+128 KiB protocol ceiling and a 120 KiB budget (103,430 B measured
+with the #788 template registry; 119,410 B after the batch/template/hook
+move above)
+(`ADMIN_WASM_SIZE_BUDGET_KB`). CI's contract job still builds and gates
+only the core Wasm inline; wiring the admin build + this script into
+that job needs a workflow edit, which is the remaining step to make the
+admin gate a merge gate rather than a deploy/local gate.
 Everything above that section is the history of how the gate got here, kept
 because each re-baseline records *why* the number moved, not just where it is.
 
