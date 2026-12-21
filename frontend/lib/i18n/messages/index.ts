@@ -140,6 +140,27 @@ export interface MessageParams {
   "templateHistory.createdAt": { time: string };
   "templateHistory.missingIntermediate": { version: number };
   "templateJson.metadataNote": { id: number; version: number };
+  "trustline.wrongNetwork": { network: string };
+  "trustline.failed": { message: string };
+  "trustline.unauthorizedAfter": { code: string };
+  "trustline.ready": { action: string };
+  "trustline.unfunded": { code: string };
+  "trustline.missing": { code: string; action: string };
+  "trustline.issuerAuth": { code: string };
+  "trustline.unlimitedBody": { code: string };
+  "trustline.unauthorized": { code: string };
+  "trustline.limitLow": { code: string; headroom: string; needed: string };
+  "cashOut.heading": { asset: string; anchor: string };
+  "cashOut.prefAria": { heading: string };
+  "cashOut.usualAmount": { amount: string; asset: string };
+  "cashOut.snapshotSummary": { fee: string; asset: string; min: string; max: string };
+  "cashOut.delisted": { asset: string; anchor: string };
+  "cashOut.feeIncrease": { oldFee: string; newFee: string; asset: string };
+  "cashOut.maxBelow": { oldMax: string; newMax: string; asset: string };
+  "cashOut.minAbove": { oldMin: string; newMin: string; asset: string };
+  "cashOut.feeShapeChanged": { from: string; to: string };
+  "cashOut.toast": { asset: string; anchor: string; summary: string };
+  "cashOut.formDelisted": { asset: string };
 }
 
 export type ParamsOf<K extends MessageKey> = K extends keyof MessageParams
@@ -267,6 +288,27 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "templateHistory.createdAt": { time: "2026-01-01T00:00:00Z" },
   "templateHistory.missingIntermediate": { version: 1 },
   "templateJson.metadataNote": { id: 7, version: 3 },
+  "trustline.wrongNetwork": { network: "Testnet" },
+  "trustline.failed": { message: "Rejected." },
+  "trustline.unauthorizedAfter": { code: "USDC" },
+  "trustline.ready": { action: "claim" },
+  "trustline.unfunded": { code: "USDC" },
+  "trustline.missing": { code: "USDC", action: "claim" },
+  "trustline.issuerAuth": { code: "USDC" },
+  "trustline.unlimitedBody": { code: "USDC" },
+  "trustline.unauthorized": { code: "USDC" },
+  "trustline.limitLow": { code: "USDC", headroom: "0", needed: "5" },
+  "cashOut.heading": { asset: "USDC", anchor: "Anchor A" },
+  "cashOut.prefAria": { heading: "USDC via Anchor A" },
+  "cashOut.usualAmount": { amount: "100", asset: "USDC" },
+  "cashOut.snapshotSummary": { fee: "1.5", asset: "USDC", min: "10", max: "1000" },
+  "cashOut.delisted": { asset: "USDC", anchor: "Anchor A" },
+  "cashOut.feeIncrease": { oldFee: "1", newFee: "3", asset: "USDC" },
+  "cashOut.maxBelow": { oldMax: "1000", newMax: "50", asset: "USDC" },
+  "cashOut.minAbove": { oldMin: "10", newMin: "200", asset: "USDC" },
+  "cashOut.feeShapeChanged": { from: "fixed", to: "percent" },
+  "cashOut.toast": { asset: "USDC", anchor: "Anchor A", summary: "Fee rose." },
+  "cashOut.formDelisted": { asset: "USDC" },
 };
 
 /** Every key, in catalog order. Used by the snapshot suite and the CI check. */

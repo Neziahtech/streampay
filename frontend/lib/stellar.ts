@@ -31,6 +31,8 @@ import {
 import { sanitizeAddress } from "./privacy.ts";
 import {
   buildCancelStreamOperation,
+  buildPauseStreamOperation,
+  buildResumeStreamOperation,
   buildCreateStreamOperationForDays,
   buildInstantiateTemplateOperation,
   buildWithdrawManyOperation,
@@ -757,6 +759,7 @@ export async function prepareWithdrawMax(
 /** Freighter-signs a prepared envelope, returning the signed XDR. */
 export async function signPreparedIntent(xdr: string): Promise<string> {
   const { signTransaction } = await import("@stellar/freighter-api");
+  // @signing-scope purpose=prepared-intent-sign-transaction domain=none contract=caller-built-xdr amount=wallet-prompt expiry=tx-timebounds replay=account-sequence
   const { signedTxXdr } = await signTransaction(xdr, {
     networkPassphrase: NETWORK,
   });
@@ -947,6 +950,34 @@ export async function cancelStream(
   await send(
     caller,
     buildCancelStreamOperation(CONTRACT_ID, caller, streamId),
+    () => undefined,
+    signer
+  );
+}
+
+/** Sender-only pause (existing contract path, reused by bulk pause). */
+export async function pauseStream(
+  caller: string,
+  streamId: string,
+  signer: TxSigner
+): Promise<void> {
+  await send(
+    caller,
+    buildPauseStreamOperation(CONTRACT_ID, caller, streamId),
+    () => undefined,
+    signer
+  );
+}
+
+/** Sender-only resume (existing contract path, reused by bulk resume). */
+export async function resumeStream(
+  caller: string,
+  streamId: string,
+  signer: TxSigner
+): Promise<void> {
+  await send(
+    caller,
+    buildResumeStreamOperation(CONTRACT_ID, caller, streamId),
     () => undefined,
     signer
   );
@@ -1143,6 +1174,11 @@ export async function fetchAssetMeta(token: string): Promise<AssetMeta> {
 export function clearAssetMetaCache(): void {
   assetMetaCache.clear();
   pendingMetaRequests.clear();
+  // Also invalidate the extended metadata cache (issue #864) so a network
+  // switch gets fresh extended facts (issuer, home domain, trustline status).
+  import("./asset-meta").then(({ clearExtendedAssetMetaCache }) => {
+    clearExtendedAssetMetaCache();
+  }).catch(() => {/* non-critical */});
 }
 
 /** Read-only view of one stream. */

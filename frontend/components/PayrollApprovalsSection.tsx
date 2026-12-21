@@ -20,11 +20,16 @@ import {
   payrollReleaseGate,
   policyForMaker,
   requestPayrollApproval,
+  saveClonedPayrollDraft,
   savePayrollApprovalState,
   setPolicyForMaker,
   type PayrollApprovalState,
 } from "@/lib/payroll-approval-store";
+import type { ClonedPayrollDraft } from "@/lib/payroll";
+import { loadRoster, type RosterEmployee } from "@/lib/payroll-roster";
 import PayrollApprovalsPanel from "@/components/PayrollApprovalsPanel";
+import { classifySenderMultisig, encodePayrollMultisigProposals } from "@/lib/payroll-multisig";
+import { useT } from "@/lib/i18n/provider";
 
 /**
  * Real-app wiring for maker-checker payroll approvals (issue #780),
@@ -51,6 +56,7 @@ async function signWithFreighter(
   approver: string,
 ): Promise<string> {
   const { signMessage } = await import("@stellar/freighter-api");
+  // @signing-scope purpose=payroll-approval domain=PAYROLL_APPROVAL_DOMAIN contract=none amount=payload-amounts expiry=payload-expiry replay=payload-nonce
   const res = await signMessage(canonicalPayload, {
     address: approver,
     networkPassphrase: NETWORK_PASSPHRASE,
@@ -91,7 +97,9 @@ export default function PayrollApprovalsSection({
   const [requiredText, setRequiredText] = useState("1");
   const [thresholdText, setThresholdText] = useState("0");
   const [ttlDaysText, setTtlDaysText] = useState("7");
+  const [roster, setRoster] = useState<RosterEmployee[]>([]);
   const baseId = useId();
+  const t = useT();
 
   useEffect(() => {
     // Deferred like GovernanceConsole's audit load: localStorage is an
@@ -99,6 +107,11 @@ export default function PayrollApprovalsSection({
     const timer = window.setTimeout(() => {
       const loaded = loadPayrollApprovalState();
       setState(loaded);
+      try {
+        setRoster(loadRoster(window.localStorage, makerAddress));
+      } catch {
+        setRoster([]);
+      }
       // Pre-fill from this maker's policy, or from a legacy unscoped
       // policy (which gates nobody until re-saved under this maker).
       const existing = policyForMaker(loaded, makerAddress) ?? loaded.unscopedPolicy;
@@ -194,6 +207,17 @@ export default function PayrollApprovalsSection({
     return null;
   }
 
+  function onCloneRun(draft: ClonedPayrollDraft) {
+    persist(saveClonedPayrollDraft(state, draft));
+    const flaggedNote =
+      draft.flaggedEntries.length > 0
+        ? ` ${draft.flaggedEntries.length} flagged for review.`
+        : "";
+    setMessage(
+      `Cloned run ${draft.run.clonedFrom?.sourceRunId ?? ""} into new draft ${draft.run.id} (${draft.rollForward.period.startDate} → ${draft.rollForward.period.endDate}).${flaggedNote}`,
+    );
+  }
+
   const gate =
     entries && token.trim()
       ? payrollReleaseGate(state, {
@@ -280,6 +304,7 @@ export default function PayrollApprovalsSection({
         </button>
       </div>
 
+      {entries && token.trim() && (()=>{try{const run=batchToPayrollRun({maker:makerAddress,token,entries,cancelable,now});const plan=encodePayrollMultisigProposals(run,token);const cls=classifySenderMultisig(makerAddress);return <p aria-live="polite"><strong>{t("payroll.multisig")}:</strong> {cls.kind} · {plan.chunks.length} · {plan.runHash}. {t("payroll.multisigBlocked")}</p>}catch{return null}})()}
       {gate && (
         <p aria-live="polite" style={{ marginTop: 12 }}>
           <strong>{gate.allowed ? "Release unlocked." : "Release blocked."}</strong>{" "}
@@ -308,6 +333,8 @@ export default function PayrollApprovalsSection({
             network={NETWORK_PASSPHRASE}
             signAttestation={signWithFreighter}
             onDecision={onDecision}
+            onCloneRun={onCloneRun}
+            roster={roster}
           />
         ))}
     </section>

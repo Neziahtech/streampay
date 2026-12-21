@@ -6,6 +6,13 @@ import { StreamStore } from "./store.js";
 import { getGlobalRpcManager } from "./rpc-manager.js";
 import type { EndpointHealth, RateBudgetSnapshot } from "./rpc-manager.js";
 import { IngestPipeline, type EventsPage, type TickReport } from "./ingest/pipeline.js";
+import {
+  BackfillConflictError,
+  BackfillManager,
+  BackfillValidationError,
+  DEFAULT_BACKFILL_MAX_HISTORY,
+  DEFAULT_BACKFILL_MAX_RANGE_LEDGERS,
+} from "./ingest/backfill.js";
 import type { SequencerMetrics } from "./ingest/sequencer.js";
 import { WebhookDispatcher } from "./webhooks/dispatcher.js";
 import type { WebhookEndpoint } from "./webhooks/types.js";
@@ -141,6 +148,20 @@ function envRatio(name: string, def: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${name} must be a fraction between 0 and 1`);
   return value;
+}
+
+/** Parse `address=tenant,address=tenant` into the statement ownership map (#829). */
+function parseStatementAddressOwners(raw: string | undefined): Record<string, string> {
+  const owners: Record<string, string> = {};
+  if (!raw) return owners;
+  for (const pair of raw.split(",")) {
+    const separator = pair.indexOf("=");
+    if (separator <= 0) continue;
+    const address = pair.slice(0, separator).trim();
+    const tenant = pair.slice(separator + 1).trim();
+    if (address !== "" && tenant !== "") owners[address] = tenant;
+  }
+  return owners;
 }
 
 /** Ledger to index from on a fresh database; unset means "start at the tip". */
@@ -351,7 +372,8 @@ export function createApp(
   analyticsApi?: AnalyticsApiConfig,
   apiKeysApi?: ApiKeysApiConfig,
   auditExport?: AuditExportConfig,
-  payslipApi?: PayslipApiConfig
+  payslipApi?: PayslipApiConfig,
+  backfillManager?: BackfillManager
 ): express.Express {
   // Before the upstream transports were added, slots 8–10 held the webhook,
   // anomaly and analytics configs. Recognise those shapes while retaining the
@@ -617,6 +639,102 @@ export function createApp(
   app.get("/api/ingest/stats", (_req, res) => {
     const stats = ingestStats?.();
     return stats ? res.json(stats) : res.status(503).json({ error: "ingestion not running" });
+  });
+
+  // Resumable backfill progress API (issue #892): start bounded ledger-range
+  // backfills, poll progress/ETA/gaps, list bounded history, and cancel.
+  // Operator surface: with API-key enforcement on, the scope map requires
+  // operator:admin; with enforcement off, mutating start/cancel routes fail
+  // closed (same pattern as requireRetentionOperator) instead of letting an
+  // unauthenticated caller start or cancel another tenant's backfill.
+  const backfillAuthEnforced = apiKeysApi !== undefined && apiKeysApi.enabled !== false;
+  const requireBackfillOperator: express.RequestHandler = (req, res, next) => {
+    if (backfillAuthEnforced && req.apiKeyPrincipal) return next();
+    return res.status(403).json({
+      code: "backfill_auth_not_configured",
+      error:
+        "backfill start/cancel routes require API-key enforcement: set INDEXER_API_KEYS_ENABLED=1 and present an operator:admin key",
+      required_scope: "operator:admin",
+    });
+  };
+
+  app.post("/api/ingest/backfill", requireBackfillOperator, async (req, res) => {
+    if (!backfillManager) {
+      return res.status(503).json({ error: "backfill not configured" });
+    }
+    const body = req.body ?? {};
+    const fromLedger = Number(body.fromLedger);
+    const toLedger = Number(body.toLedger);
+    const principalTenantId = req.apiKeyPrincipal!.tenantId;
+    if (
+      typeof body.tenantId === "string" &&
+      body.tenantId.trim() !== "" &&
+      body.tenantId.trim() !== principalTenantId
+    ) {
+      return res.status(403).json({
+        error: "tenantId does not match authenticated operator principal",
+        code: "tenant_mismatch",
+      });
+    }
+    try {
+      const status = await backfillManager.start({
+        fromLedger,
+        toLedger,
+        tenantId: principalTenantId,
+      });
+      return res.status(202).json(status);
+    } catch (err) {
+      if (err instanceof BackfillValidationError) {
+        return res.status(400).json({ error: err.message, code: err.code });
+      }
+      if (err instanceof BackfillConflictError) {
+        return res.status(409).json({
+          error: err.message,
+          code: err.code,
+          conflictingJobId: err.conflictingJobId,
+        });
+      }
+      return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get("/api/ingest/backfill", (req, res) => {
+    if (!backfillManager) {
+      return res.status(503).json({ error: "backfill not configured" });
+    }
+    const tenantId = typeof req.query.tenantId === "string" && req.query.tenantId.trim() !== ""
+      ? req.query.tenantId.trim()
+      : undefined;
+    const limit = parseLimit(req.query.limit, 50, 500);
+    return res.json({ jobs: backfillManager.listJobs({ tenantId, limit }) });
+  });
+
+  app.get("/api/ingest/backfill/:id", (req, res) => {
+    if (!backfillManager) {
+      return res.status(503).json({ error: "backfill not configured" });
+    }
+    const status = backfillManager.getStatus(routeId(req));
+    return status ? res.json(status) : res.status(404).json({ error: "backfill job not found" });
+  });
+
+  app.post("/api/ingest/backfill/:id/cancel", requireBackfillOperator, (req, res) => {
+    if (!backfillManager) {
+      return res.status(503).json({ error: "backfill not configured" });
+    }
+    const id = routeId(req);
+    const existing = backfillManager.getStatus(id);
+    if (!existing) {
+      return res.status(404).json({ error: "backfill job not found" });
+    }
+    const principalTenantId = req.apiKeyPrincipal!.tenantId;
+    if (existing.tenantId !== principalTenantId) {
+      return res.status(403).json({
+        error: "backfill job belongs to another tenant",
+        code: "forbidden",
+      });
+    }
+    const status = backfillManager.cancel(id);
+    return status ? res.json(status) : res.status(404).json({ error: "backfill job not found" });
   });
 
   // GET /streams?recipient=<address>
@@ -2072,6 +2190,24 @@ export async function run(): Promise<void> {
     console.warn("[indexer] AUDIT_SIGNER_SECRET is unset: GET /api/audit/export will answer 503");
   }
 
+  // ── Accrual statement export signer (#829) ─────────────────────────────────
+  // Dedicated STATEMENT_SIGNER_SECRET is preferred, falling back to the audit
+  // signer so an operator who already pinned that key can verify statements
+  // too; with neither set the route answers 503 rather than signing with an
+  // ephemeral key. Tenant API keys may only read addresses mapped in
+  // STATEMENT_ADDRESS_TENANTS (`address=tenant,address=tenant`).
+  const statementSignerSecret =
+    process.env.STATEMENT_SIGNER_SECRET ?? auditSignerSecret;
+  const statementExport = statementSignerSecret
+    ? {
+        signer: Keypair.fromSecret(statementSignerSecret),
+        addressOwners: parseStatementAddressOwners(process.env.STATEMENT_ADDRESS_TENANTS),
+      }
+    : undefined;
+  if (!statementExport) {
+    console.warn("[indexer] STATEMENT_SIGNER_SECRET is unset: GET /api/analytics/statements/:address will answer 503");
+  }
+
   // ── RPC manager: shared across the indexer, replaces the ad-hoc fetch helper.
   // Additional endpoints can be added via RPC_URL_FALLBACK_1, RPC_URL_FALLBACK_2 env vars.
   //
@@ -2228,6 +2364,26 @@ export async function run(): Promise<void> {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
 
+  const backfillManager = new BackfillManager({
+    store,
+    source: {
+      getLatestLedger: () => manager.getLatestLedger(),
+      getEvents: (params) => manager.getEvents(params) as Promise<EventsPage>,
+      getRateBudget: () => manager.getRateBudget(),
+    },
+    decode: (event) => decodeEvent(event, { contractIds: governedContractIds }),
+    filters: [{ type: "contract", contractIds: governedContractIds, topics: topicFilters }],
+    sequencer: pipeline.getSequencer(),
+    onWindowComplete: (fromLedger, throughLedger) =>
+      store.noteGovernanceWindowComplete(fromLedger, throughLedger),
+    pageLimit: envInt("INGEST_PAGE_LIMIT", 1000),
+    windowLedgers: envInt("INGEST_WINDOW_LEDGERS", 20),
+    maxPagesPerWindow: envInt("INGEST_MAX_PAGES_PER_WINDOW", 8),
+    maxRangeLedgers: envInt("BACKFILL_MAX_RANGE_LEDGERS", DEFAULT_BACKFILL_MAX_RANGE_LEDGERS),
+    maxHistory: envInt("BACKFILL_MAX_HISTORY", DEFAULT_BACKFILL_MAX_HISTORY),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+
   const app = createApp(
     store,
     dispatcher,
@@ -2261,6 +2417,7 @@ export async function run(): Promise<void> {
       apiToken: process.env[ANALYTICS_ENV.apiToken]?.trim() || undefined,
       mutationRateLimitPerSecond: Math.max(1, envInt(ANALYTICS_ENV.mutationRate, 5)),
       trustProxyHops: envNonNegativeInt("TRUST_PROXY_HOPS", 0),
+      statements: statementExport,
     },
     // Scoped API keys (#811). Enforcement is opt-in so existing deployments
     // keep their current auth until an operator provisions keys and flips
@@ -2275,7 +2432,8 @@ export async function run(): Promise<void> {
         }
       : undefined,
     auditExport,
-    { networkPassphrase }
+    { networkPassphrase },
+    backfillManager
   );
   if (process.env.INDEXER_API_KEYS_ENABLED === "1" && !process.env.INDEXER_API_ADMIN_TOKEN?.trim()) {
     console.warn(
@@ -2328,6 +2486,7 @@ export async function run(): Promise<void> {
   }
 
   void pollSafely();
+  backfillManager.resumeActiveJobs();
   const pollTimer = setInterval(() => void pollSafely(), pollInterval);
 
   // SIGTERM/SIGINT: drain in-flight ingest and outbox dispatch, bounded by
@@ -2339,6 +2498,7 @@ export async function run(): Promise<void> {
       clearInterval(pollTimer);
       retentionScheduler.stop();
       warehouseScheduler?.stop();
+      void backfillManager.stop();
       analyticsRefresher.stop();
       server.close();
       // SSE streams never end on their own; without this `close()` would wait forever.

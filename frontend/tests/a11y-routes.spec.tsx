@@ -33,6 +33,8 @@ import SettingsPage from "@/app/settings/page";
 import NotificationsSettingsPage from "@/app/settings/notifications/page";
 import TelemetrySettingsPage from "@/app/settings/telemetry/page";
 import WebhooksSettingsPage from "@/app/settings/webhooks/page";
+import CalendarSettingsPage from "@/app/settings/calendar/page";
+import CashOutSettingsPage from "@/app/settings/cash-out/page";
 import SimulatorPage from "@/app/simulator/page";
 import StreamPage from "@/app/stream/[id]/page";
 import TxBuilderPage from "@/app/tx-builder/page";
@@ -427,6 +429,18 @@ describe("real-route WCAG 2.2 AA gate (#842)", () => {
     await renderPage(<WebhooksSettingsPage />);
     expect(container.querySelector("h1")?.textContent).toBeTruthy();
     await expectNoAxeViolations("/settings/webhooks");
+  });
+
+  it("/settings/calendar renders the real page with no axe violations", async () => {
+    await renderPage(<CalendarSettingsPage />);
+    expect(container.querySelector("h1")?.textContent).toBeTruthy();
+    await expectNoAxeViolations("/settings/calendar");
+  });
+
+  it("/settings/cash-out renders the real page with no axe violations", async () => {
+    await renderPage(<CashOutSettingsPage />);
+    expect(container.querySelector("h1")?.textContent).toBeTruthy();
+    await expectNoAxeViolations("/settings/cash-out");
   });
 
   it("/simulator renders the real page with no axe violations", async () => {

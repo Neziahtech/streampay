@@ -286,7 +286,7 @@ export default function PayrollPlanningPanel({
         </label>
         <button type="button" disabled={stored.length === 0}
           onClick={() => download("payroll-roster.csv", exportRosterCsv(stored), "text/csv;charset=utf-8")}>
-          Export saved roster CSV
+          {t("payrollPlanning.exportRosterCsv")}
         </button>
         <button type="button" disabled={stored.length === 0}
           onClick={() => download("payroll-roster.json", exportRosterJson(stored), "application/json")}>
@@ -349,6 +349,12 @@ export default function PayrollPlanningPanel({
         </div>
       )}
       {message && <p role="status">{message}</p>}
+
+      <PayrollFundingPanel
+        address={address}
+        roster={draftRun && pendingRoster ? pendingRoster : stored}
+        rosterVersion={rosterVersion}
+      />
 
       {forecast && (
         <div>

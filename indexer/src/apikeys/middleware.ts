@@ -118,6 +118,11 @@ export function requiredScope(method: string, rawPath: string): ApiKeyScope | nu
   // Governance asset-impact preview (#800): aggregate counts only, but an
   // operator/governance surface, not a tenant read.
   if (path === "/api/policy/asset-impact") return "operator:admin";
+  // Resumable backfill progress & management (#892): operator surface,
+  // explicit so mutating start/cancel routes can never drift into a read
+  // scope. (When API-key enforcement is off, index.ts additionally
+  // fail-closes POST start/cancel instead of serving them unauthenticated.)
+  if (path === "/api/ingest/backfill" || path.startsWith("/api/ingest/backfill/")) return "operator:admin";
   // Operator surfaces (/metrics, /api/ingest/stats, /api/traces/*,
   // /api/anomaly/*, /api/wasm/*) and anything unrecognised.
   return "operator:admin";
@@ -133,12 +138,12 @@ export function requiredScope(method: string, rawPath: string): ApiKeyScope | nu
  */
 const KNOWN_SEGMENTS: ReadonlySet<string> = new Set([
   "address", "as-of", "streams", "history", "proof", "events", "stream",
-  "api", "ingest", "stats", "keys", "usage", "audit", "export", "search", "rotate", "revoke",
+  "api", "ingest", "stats", "backfill", "cancel", "keys", "usage", "audit", "export", "search", "rotate", "revoke",
   "outbox", "consumers", "status", "flush", "intents", "replay", "retract",
   "traces", "correlate", "wasm", "fallbacks", "plugins", "approve",
   "subscriptions", "graphql", "schema", "health", "metrics",
   "analytics", "accrual", "addresses", "assets", "forecast", "rebuild",
-  "refresh", "views",
+  "refresh", "views", "statements",
   "anomaly", "detections", "feedback", "incidents", "promotion", "rules",
   "override", "promote",
   "webhooks", "deliveries", "dlq", "retry", "endpoints", "rotate-secret",
