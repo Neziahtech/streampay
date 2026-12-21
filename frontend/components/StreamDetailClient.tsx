@@ -20,7 +20,7 @@ import { useWallet } from "@/lib/wallet-context";
 import { formatAmount } from "@/lib/format";
 import type { AssetMeta } from "@/lib/stellar";
 import StreamTimeline from "./StreamTimeline";
-import { ConnectedTrustlineAssistant } from "./TrustlineAssistant";
+import AssetMetaCard from "./AssetMetaCard";
 
 function fmtUnits(value: bigint, meta?: AssetMeta | null): string {
   return meta ? `${formatAmount(value, meta.decimals)} ${meta.code}` : value.toString();
@@ -345,13 +345,12 @@ export default function StreamDetailClient({
         </table>
       </section>
 
-      {isRecipient && isStreaming && (
-        <ConnectedTrustlineAssistant
-          token={stream.token}
-          actionLabel="claim"
-          expectedStroops={available}
-        />
-      )}
+      {/* Asset identity card — issue #864 */}
+      <AssetMetaCard
+        token={stream.token}
+        connectedAccount={address ?? undefined}
+        compact
+      />
 
       {isRecipient && isStreaming && (
         <section className="card" aria-labelledby={withdrawHeadingId}>
