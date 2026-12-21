@@ -264,6 +264,16 @@ and funnel rows carry the same flag while their cohort period is open. Source:
 [ANALYTICS.md](./ANALYTICS.md#cohort-analytics),
 `indexer/src/analytics/store.ts`.
 
+### Rate-lock window
+
+A time-boxed quote window a recipient holds while planning a
+[claim](#claim) conversion, obtained from a user-selected SEP-38 anchor.
+The window's expiry is anchor-provided; streampay never guarantees a
+rate — a firm lock, if any, is the anchor's, and an indicative window
+locks nothing. After expiry, conversion requires an explicit re-quote
+with the rate diff confirmed. Source:
+[FX_RATE_LOCK.md](./FX_RATE_LOCK.md), `frontend/lib/fx-rate-lock.ts`.
+
 ### ScVal
 
 `ScVal` is Stellar's XDR value type: the single tagged-union encoding every
