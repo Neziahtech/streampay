@@ -184,6 +184,7 @@ export interface MessageParams {
   "screening.notePrefix": { note: string };
   "screening.currentDispositionNote": { kind: string };
   "screening.footerNote": { days: number };
+  "screeningHook.block": { contact: string };
   "trustline.wrongNetwork": { network: string };
   "trustline.failed": { message: string };
   "trustline.unauthorizedAfter": { code: string };
@@ -440,6 +441,7 @@ export const MESSAGE_SAMPLES: { [K in keyof MessageParams]: MessageParams[K] } =
   "screening.notePrefix": { note: "Reviewed" },
   "screening.currentDispositionNote": { kind: "acknowledged" },
   "screening.footerNote": { days: 30 },
+  "screeningHook.block": { contact: "compliance@example.com" },
   "trustline.wrongNetwork": { network: "Testnet" },
   "trustline.failed": { message: "Rejected." },
   "trustline.unauthorizedAfter": { code: "USDC" },

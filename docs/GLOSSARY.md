@@ -273,6 +273,19 @@ rate — a firm lock, if any, is the anchor's, and an indicative window
 locks nothing. After expiry, conversion requires an explicit re-quote
 with the rate diff confirmed. Source:
 [FX_RATE_LOCK.md](./FX_RATE_LOCK.md), `frontend/lib/fx-rate-lock.ts`.
+### Screening hook
+
+The optional, operator-configured integration point (#804) that asks an
+operator-chosen screening provider about a counterparty's public address at
+[stream](#stream)-creation or [claim](#claim) time and surfaces an
+allow / review / block outcome in the frontend. StreamPay itself performs
+no KYC, maintains no sanctions list, and makes no sanctions determination;
+a block is operator policy in that deployment's UI only and never alters
+onchain contract behaviour. Disabled by default (no proxy configured, no
+call made); when enabled, provider failures follow the operator's explicit
+fail-closed (default) or warn-only mode. Only the public address is sent;
+results are session-only. Source: [SCREENING.md](./SCREENING.md),
+`frontend/lib/compliance/screening-hook.ts`.
 
 ### ScVal
 
