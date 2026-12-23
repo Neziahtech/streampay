@@ -23,3 +23,13 @@ __all__ = [
     "decode_contract_event",
     "__version__",
 ]
+
+from ._routing import (
+    ADMIN_ONLY_METHODS,
+    CORE_ONLY_METHODS,
+    ROUTING,
+    ROUTING_SPEC_FINGERPRINT,
+    SHARED_METHODS,
+    contracts_for_method,
+    method_routes_to,
+)
