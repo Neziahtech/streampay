@@ -3051,6 +3051,7 @@ export async function run(): Promise<void> {
       shuttingDown = true;
       clearInterval(pollTimer);
       clearInterval(statusNotifyTimer);
+      clearInterval(healthTimer);
       retentionScheduler.stop();
       warehouseScheduler?.stop();
       void backfillManager.stop();

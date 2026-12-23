@@ -10,7 +10,6 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { fileURLToPath } from "node:url";
 import {
   Account,
-  Address,
   Contract,
   StrKey,
   TransactionBuilder,
@@ -340,8 +339,7 @@ function deriveSets(table: RoutingTable): { adminOnly: Set<string>; coreOnly: Se
 function scanFile(
   text: string,
   relPath: string,
-  adminOnly: Set<string>,
-  shared: Set<string>
+  adminOnly: Set<string>
 ): MigrateFinding[] {
   const findings: MigrateFinding[] = [];
   const seen = new Set<string>();
@@ -465,7 +463,6 @@ function scanFile(
   const rawCallPattern = /\.(?:call|invoke)\s*\(\s*["'`]([a-z_][a-z0-9_]*)["'`]/g;
   for (const match of text.matchAll(rawCallPattern)) {
     const method = match[1] ?? "";
-    if (!adminOnly.has(method) && !shared.has(method)) continue;
     if (!adminOnly.has(method)) continue;
     add({
       file: relPath,
@@ -503,14 +500,14 @@ export function runMigrateCheck(options: {
   json?: boolean;
 }): MigrateCheckReport {
   const table = loadRoutingTable(options.routing);
-  const { adminOnly, shared } = deriveSets(table);
+  const { adminOnly } = deriveSets(table);
   const { files, root } = scan(options.path);
   const findings: MigrateFinding[] = [];
   const statuses: MigrateFileStatus[] = [];
   for (const file of files) {
     const relPath = relativePath(root, file);
     const text = readFileSync(file, "utf8");
-    const fileFindings = scanFile(text, relPath, adminOnly, shared);
+    const fileFindings = scanFile(text, relPath, adminOnly);
     findings.push(...fileFindings);
     statuses.push({
       path: relPath,
@@ -1029,4 +1026,3 @@ export function renderPairReport(report: MigratePairReport): string {
   return lines.join("\n");
 }
 
-export { Address };

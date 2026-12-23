@@ -26,7 +26,6 @@ import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
   factAccrualInRange,
-  factEffectiveAccruedAt,
   factRemainingEscrow,
   factUnclaimed,
   factUpcomingLiability,
@@ -917,4 +916,3 @@ export class PayrollAnalytics {
   }
 }
 
-export { factEffectiveAccruedAt };

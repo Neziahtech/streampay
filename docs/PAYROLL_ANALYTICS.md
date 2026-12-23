@@ -144,7 +144,7 @@ scope. Mutating payroll routes need operator/admin scope.
 
 Sender scope is enforced separately. A scoped API key may read or write only a
 sender address its tenant owns. The owner map comes from
-`STATEMENT_ADDRESS_TENANTS` (JSON map of Stellar address to tenant id). An
+`STATEMENT_ADDRESS_TENANTS` (`address=tenant,address=tenant`). An
 operator key, the legacy bearer token, or a deployment with key enforcement off
 can read across senders. An unauthorised sender gets `403`.
 

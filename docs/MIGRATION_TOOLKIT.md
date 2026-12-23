@@ -47,7 +47,7 @@ The report has:
 
 - `summary`: files scanned, files with findings, error and warning counts.
 - `files`: one row per scanned file with `status` (`ok` or `needs_migration`).
-- `findings`: file, line, severity, code, message, and hint.
+- `findings`: file, line, severity, code, message, and suggestion.
 
 The command exits `1` when it finds any issue, so CI can gate on it.
 

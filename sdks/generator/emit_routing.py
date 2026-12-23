@@ -118,7 +118,10 @@ def outputs(spec: SpecIR, fingerprint: str, errors: list[tuple[int, str]]) -> di
     ]
     ts_text = "\n".join(ts)
 
-    py_methods = json.dumps(model["methods"], indent=4, sort_keys=True)
+    py_methods = "{\n" + "".join(
+        f"    {name!r}: {{'contracts': {entry['contracts']!r}, 'mutating': {entry['mutating']!r}}},\n"
+        for name, entry in sorted(model["methods"].items())
+    ) + "}"
     py = [
         HEADER_PY.format(fingerprint=fingerprint),
         "from __future__ import annotations",

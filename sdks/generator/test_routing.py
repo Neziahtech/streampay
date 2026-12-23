@@ -64,6 +64,17 @@ class RoutingEmitterTest(unittest.TestCase):
         self.assertIn("pub fn contract_for_method", rs)
         self.assertIn("ROUTING_JSON", rs)
 
+    def test_python_routing_module_executes(self) -> None:
+        py = self.files[ROOT / "sdks" / "python" / "streampay" / "_routing.py"]
+        namespace: dict[str, object] = {}
+        exec(compile(py, "_routing.py", "exec"), namespace)
+        contracts_for_method = namespace["contracts_for_method"]
+        method_routes_to = namespace["method_routes_to"]
+        self.assertEqual(contracts_for_method("core_contract"), ("admin",))
+        self.assertEqual(contracts_for_method("no_such_method"), ())
+        self.assertTrue(method_routes_to("core_contract", "admin"))
+        self.assertFalse(method_routes_to("core_contract", "core"))
+
 
 if __name__ == "__main__":
     unittest.main()

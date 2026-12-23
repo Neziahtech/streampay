@@ -304,7 +304,7 @@
     },
     {
       "path": "sdks/python/src/streampay/_routing.py",
-      "sha256": "5c52eb90dc3957e60079c5b726a6e3d5f3176185cfb6ab7f01dcc99cf6a74f71"
+      "sha256": "b70548452007c3ca4cee75df227215a3000d06b0239bc27d7f5465c12128b60c"
     },
     {
       "path": "sdks/python/streampay/_generated.py",
@@ -312,7 +312,7 @@
     },
     {
       "path": "sdks/python/streampay/_routing.py",
-      "sha256": "5c52eb90dc3957e60079c5b726a6e3d5f3176185cfb6ab7f01dcc99cf6a74f71"
+      "sha256": "b70548452007c3ca4cee75df227215a3000d06b0239bc27d7f5465c12128b60c"
     },
     {
       "path": "sdks/rust/src/generated.rs",
@@ -339,5 +339,5 @@
       "sha256": "cef1b9d447bb3e3e95a1b20f00f2687603de559432be8f078d85288b8f9a9c96"
     }
   ],
-  "sha256": "3a2c71a0afed0c66b53c692b878fde5b73c6bc48b28957798a0880ad2ebcd1d7"
+  "sha256": "c6f7f4a17cd2d20a4bd9e6e8ed0133fddacfd2054750c8ab6a5b4901c87b488c"
 }

@@ -9,7 +9,6 @@
  */
 import { createHash } from "node:crypto";
 import {
-  factEffectiveAccruedAt,
   factRemainingEscrow,
   factUnclaimed,
   factUpcomingLiability,
@@ -344,4 +343,3 @@ export function scoreStream(input: ScoreStreamInput): StreamHealthScore {
   };
 }
 
-export { factEffectiveAccruedAt };
