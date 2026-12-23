@@ -661,8 +661,8 @@ fn partial_import_cannot_finalize() {
     assert_eq!(err, StreamError::MigrationProofInvalid);
 
     // Partial retry completes the import exactly.
-    for page in 1..pages.len() {
-        import_page(&p, page as u32, &pages[page], &roots);
+    for (page, page_records) in pages.iter().enumerate().skip(1) {
+        import_page(&p, page as u32, page_records, &roots);
     }
     p.target.core.mock_all_auths().migration_finalize_import();
     let import = p.target.core.migration_import().expect("import session");

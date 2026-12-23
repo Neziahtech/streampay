@@ -61,6 +61,21 @@ FINGERPRINT_PATH = ROOT / "sdks" / "spec" / "FINGERPRINT"
 
 SPEC_SCHEMA = "streampay-spec/v3"
 
+
+def _is_test_only_cfg(previous: str) -> bool:
+    # cfg(not(any(test, ...))) and cfg(any(test, feature = ...)) compile
+    # outside tests too, so they must not hide a module (e.g. migration).
+    m = re.fullmatch(r"#\[cfg\((.*)\)\]", previous)
+    if not m:
+        return False
+    inner = m.group(1).strip()
+    if inner == "test":
+        return True
+    if inner.startswith("all(") and inner.endswith(")"):
+        return "test" in [x.strip() for x in inner[4:-1].split(",")]
+    return False
+
+
 def contract_modules(lib: str) -> list[str]:
     """Non-test modules declared in ``lib.rs`` (``mod x;`` not behind a
     test-only ``#[cfg(...)]``), in declaration order.
@@ -76,11 +91,12 @@ def contract_modules(lib: str) -> list[str]:
             continue
         name = match.group(1)
         previous = lines[index - 1].strip() if index else ""
-        if previous.startswith("#[cfg(") and "test" in previous:
+        if _is_test_only_cfg(previous):
             continue
         if name.endswith("_test") or name.startswith("test") or name in ("errors", "events", "surface"):
             continue
-        modules.append(name)
+        if name not in modules:
+            modules.append(name)
     return modules
 
 PRIMITIVES = {
