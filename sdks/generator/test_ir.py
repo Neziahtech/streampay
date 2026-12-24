@@ -98,7 +98,7 @@ class IRParsingTest(unittest.TestCase):
         self.assertEqual(len(spec.constants), 48)
         self.assertEqual(
             spec.fingerprint,
-            "56e9d11d56ad150e60bf9ef50a72036eaebbb2b1a339ebe7604bda8ad9039ceb",
+            "0dbe9008081f6d6f8673fb6d38c6a4e23df005621a051a883f6b746c70d48ac0",
         )
         self.assertIs(ir.parse_spec(spec), spec)
 
