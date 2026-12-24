@@ -59,7 +59,7 @@ function tempFixture(name: string): string {
 test("routing table is generated from the spec and stays in sync across SDKs", () => {
   const table = loadRoutingTable();
   assert.equal(table.schema, ROUTING_SCHEMA);
-  // 191 spec functions collapse to 187 method names (4 shared core/admin methods).
+  // 190 spec functions collapse to 187 method names (3 shared core/admin methods).
   assert.equal(Object.keys(table.methods).length, 187);
   assert.equal(
     table.core_only_methods.length + table.admin_only_methods.length + table.shared_methods.length,
@@ -72,7 +72,6 @@ test("routing table is generated from the spec and stays in sync across SDKs", (
   assert.deepEqual(table.shared_methods, [
     "get_condition",
     "get_dispute",
-    "is_release_gated",
     "sender_history",
   ]);
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));

@@ -1121,9 +1121,9 @@ export async function fetchContractSafetyState(): Promise<
     await import("./contract-safety");
   if (!CONTRACT_ID) return EMPTY_CONTRACT_SAFETY_STATE;
   const [frozen, frozenUntil, pending] = await Promise.all([
-    simulateRead(CONTRACT_ID, "is_frozen", []),
-    simulateRead(CONTRACT_ID, "frozen_until", []),
-    simulateRead(CONTRACT_ID, "pending_upgrade", []),
+    simulateRead(ADMIN_CONTRACT_ID, "is_frozen", []),
+    simulateRead(ADMIN_CONTRACT_ID, "frozen_until", []),
+    simulateRead(ADMIN_CONTRACT_ID, "pending_upgrade", []),
   ]);
   const paused = frozen ? scValToNative(frozen) === true : false;
   const untilNative = frozenUntil ? scValToNative(frozenUntil) : null;

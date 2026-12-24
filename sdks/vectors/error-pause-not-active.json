@@ -1,7 +1,7 @@
 {
   "schema": "streampay-vector/v1",
   "name": "error-pause-not-active",
-  "specFingerprint": "56e9d11d56ad150e60bf9ef50a72036eaebbb2b1a339ebe7604bda8ad9039ceb",
+  "specFingerprint": "0dbe9008081f6d6f8673fb6d38c6a4e23df005621a051a883f6b746c70d48ac0",
   "provenance": "pause_stream against a cancelled stream; set_paused checks status before the pause marker, so the result is ScVal::Error(SCError::Contract(code)) with the StreamNotActive code from frontend/lib/errors.ts.",
   "transactionEnvelopeXdr": "AAAAAgAAAADqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLAABhqAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAMcGF1c2Vfc3RyZWFtAAAAAgAAABIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAFAAAAAAAAAAEAAAAAAAAAAAAAAAEURtIsAAAAQKVXa0YkWVKh6EqqCv37dv3ydudPS26VPeDg7Q6nPyjppIIlQLmZObkzZHLdJxTTcmNqLBMcURysjYRu5ftNBgU=",
   "resultXdr": "AAAAAgAAAAAAAAAF",

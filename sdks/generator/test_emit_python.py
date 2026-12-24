@@ -115,7 +115,7 @@ class PythonEmitterTest(unittest.TestCase):
                 for f in self.spec.functions_for("admin")
             },
         )
-        self.assertEqual(len(generated.FUNCTIONS), 191)
+        self.assertEqual(len(generated.FUNCTIONS), 190)
         read_names = {function.name for function in self.spec.read_functions}
         emitted = {
             name
@@ -128,8 +128,8 @@ class PythonEmitterTest(unittest.TestCase):
             if callable(value) and name != "_read"
         }
         self.assertEqual(emitted | emitted_admin, read_names)
-        self.assertEqual(len(emitted), 32)
-        self.assertEqual(len(emitted_admin), 27)
+        self.assertEqual(len(emitted), 26)
+        self.assertEqual(len(emitted_admin), 32)
 
     def test_every_argument_codec_and_result_decoder_roundtrips(self) -> None:
         for function in self.spec.functions:

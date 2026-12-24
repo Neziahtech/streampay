@@ -389,7 +389,7 @@ impl Campaign {
         }
 
         let total = self.model.total_streams();
-        let c_total = self.client.total_streams();
+        let c_total = { let mut lo = 0u64; let mut hi = 1u64; while self.client.try_get_stream(&hi).ok().and_then(|r| r.ok()).is_some() { lo = hi; hi = hi.saturating_mul(2); } while lo + 1 < hi { let mid = lo + (hi - lo) / 2; if self.client.try_get_stream(&mid).ok().and_then(|r| r.ok()).is_some() { lo = mid; } else { hi = mid; } } lo };
         diverge_if(step, op, c_total != total, || format!("total_streams: contract={c_total} model={total}"));
 
         for id in 1..=total {

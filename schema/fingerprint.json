@@ -3007,7 +3007,7 @@
       ]
     }
   ],
-  "fingerprint": "9a5ec157bdcd64d1bf5a9de3465b36ed22c99fbb87414e352b040f87d3cb9db2",
+  "fingerprint": "ea3f52c836ad9b0483fbc37ca04a67b12c9adf7c9bca82b1c53f2ba64febb7c6",
   "storage_keys": [
     {
       "kind": "enum",
@@ -3021,6 +3021,21 @@
         {
           "index": 1,
           "name": "Governor"
+        },
+        {
+          "index": 2,
+          "name": "FrozenUntil"
+        },
+        {
+          "index": 3,
+          "name": "PendingUpgrade"
+        },
+        {
+          "index": 4,
+          "name": "DisputeCount",
+          "payload": [
+            "u64"
+          ]
         }
       ]
     },
@@ -4257,21 +4272,6 @@
     {
       "fields": [
         {
-          "name": "new_wasm_hash",
-          "type": "BytesN<32>"
-        },
-        {
-          "name": "unlock_time",
-          "type": "u64"
-        }
-      ],
-      "kind": "struct",
-      "name": "PendingUpgrade",
-      "owner": "core"
-    },
-    {
-      "fields": [
-        {
           "name": "fee_bps",
           "type": "u32"
         },
@@ -4335,45 +4335,6 @@
       ],
       "kind": "struct",
       "name": "StreamVersionReport",
-      "owner": "core"
-    },
-    {
-      "fields": [
-        {
-          "name": "charged_total",
-          "type": "i128"
-        },
-        {
-          "name": "collectible",
-          "type": "i128"
-        },
-        {
-          "name": "fee_bps",
-          "type": "u32"
-        },
-        {
-          "name": "governor",
-          "type": "Address"
-        },
-        {
-          "name": "max_fee_bps",
-          "type": "u32"
-        },
-        {
-          "name": "pending_governor",
-          "type": "Option<Address>"
-        },
-        {
-          "name": "token",
-          "type": "Address"
-        },
-        {
-          "name": "withdrawn_total",
-          "type": "i128"
-        }
-      ],
-      "kind": "struct",
-      "name": "TreasuryStatus",
       "owner": "core"
     },
     {
@@ -4903,6 +4864,21 @@
       ],
       "kind": "struct",
       "name": "PendingSenderTransfer",
+      "owner": "shared"
+    },
+    {
+      "fields": [
+        {
+          "name": "new_wasm_hash",
+          "type": "BytesN<32>"
+        },
+        {
+          "name": "unlock_time",
+          "type": "u64"
+        }
+      ],
+      "kind": "struct",
+      "name": "PendingUpgrade",
       "owner": "shared"
     },
     {
@@ -5560,6 +5536,45 @@
       ],
       "kind": "struct",
       "name": "Treasury",
+      "owner": "shared"
+    },
+    {
+      "fields": [
+        {
+          "name": "charged_total",
+          "type": "i128"
+        },
+        {
+          "name": "collectible",
+          "type": "i128"
+        },
+        {
+          "name": "fee_bps",
+          "type": "u32"
+        },
+        {
+          "name": "governor",
+          "type": "Address"
+        },
+        {
+          "name": "max_fee_bps",
+          "type": "u32"
+        },
+        {
+          "name": "pending_governor",
+          "type": "Option<Address>"
+        },
+        {
+          "name": "token",
+          "type": "Address"
+        },
+        {
+          "name": "withdrawn_total",
+          "type": "i128"
+        }
+      ],
+      "kind": "struct",
+      "name": "TreasuryStatus",
       "owner": "shared"
     },
     {

@@ -50,7 +50,7 @@ const adminId = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 
 describe("playground method catalog", () => {
   it("explores core and admin methods from the canonical spec", () => {
-    assert.equal(PLAYGROUND_METHODS.length, 191);
+    assert.equal(PLAYGROUND_METHODS.length, 190);
     assert.equal(countPlaygroundMethods("core"), 94);
     assert.equal(countPlaygroundMethods("admin"), 97);
     assert.ok(findPlaygroundMethod("core", "create_stream"));
