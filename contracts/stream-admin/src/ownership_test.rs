@@ -1907,7 +1907,7 @@ fn transfers_are_blocked_while_frozen() {
     // by the time the window has passed the pause has auto-expired and
     // expiry is live again without any unfreeze action.
     f.advance_time(OWNERSHIP_PROPOSAL_TTL_SECONDS + 1);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
 
     // Unfreezing settles nothing by itself, and the proposals are still
     // live to be expired normally.

@@ -356,7 +356,7 @@ fn admin_entry_points_are_unchanged_until_bootstrap() {
         &3600,
     );
     assert_eq!(core.treasury_status(&f.token).fee_bps, 100);
-    assert!(!core.is_frozen());
+    assert!(!client.is_frozen());
 }
 
 #[test]
@@ -394,8 +394,8 @@ fn every_gated_entry_point_closes_after_bootstrap() {
 
     // Nothing above changed state: the timelock check precedes every effect.
     assert_eq!(core.treasury_status(&g.f.token).fee_bps, 0);
-    assert!(!core.is_frozen());
-    assert_eq!(core.pending_upgrade(), None);
+    assert!(!client.is_frozen());
+    assert_eq!(client.pending_upgrade(), None);
     assert_eq!(
         core.schema_version(),
         streampay_contract::INITIAL_SCHEMA_VERSION
@@ -408,11 +408,10 @@ fn every_gated_entry_point_closes_after_bootstrap() {
 fn freezing_stays_immediate_but_unfreezing_needs_a_proposal() {
     let g = Gov::setup();
     let client = g.f.admin.mock_all_auths();
-    let core = g.f.core.mock_all_auths();
 
     // Break-glass is not timelocked.
     client.set_frozen(&g.f.governor, &true);
-    assert!(core.is_frozen());
+    assert!(client.is_frozen());
 
     // Reopening is: it re-enables activity.
     let err = client
@@ -441,7 +440,7 @@ fn cancelling_a_pending_upgrade_stays_immediate() {
 
     // Cancelling it is still directly callable: withdrawal of a risk needs no window.
     f.admin.mock_all_auths().cancel_upgrade(&f.governor);
-    assert_eq!(f.core.mock_all_auths().pending_upgrade(), None);
+    assert_eq!(f.admin.mock_all_auths().pending_upgrade(), None);
 }
 
 #[test]
@@ -1077,7 +1076,7 @@ fn an_upgrade_proposed_and_executed_through_the_timelock() {
         ),
     );
     let pending =
-        g.f.core
+        g.f.admin
             .mock_all_auths()
             .pending_upgrade()
             .expect("upgrade should be pending");
@@ -1167,7 +1166,7 @@ fn stream_policy_and_oracle_config_and_migration_all_dispatch() {
     // Unfreeze through governance, then migrate through governance.
     g.f.admin.mock_all_auths().set_frozen(&g.f.governor, &true);
     through_timelock(&g, &g.a, GovernanceAction::SetFrozen(false));
-    assert!(!g.f.core.mock_all_auths().is_frozen());
+    assert!(!g.f.admin.mock_all_auths().is_frozen());
 
     // Migration requires the freeze, and that precondition belongs to the
     // action: a proposal whose action fails rolls back unscored and stays
@@ -1838,7 +1837,7 @@ fn freeze_and_unfreeze_governor_controls_and_mutation_gates() {
     let stranger = Address::generate(&f.env);
 
     // Initial state: not frozen, schema version 1.
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(f.core.schema_version(), INITIAL_SCHEMA_VERSION);
 
     // Create an active stream before freezing.
@@ -1851,7 +1850,7 @@ fn freeze_and_unfreeze_governor_controls_and_mutation_gates() {
 
     // Governor freezes the contract.
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
 
     // Advance time into the stream window so funds accrue.
     f.advance_time(5 * DAY);
@@ -1929,7 +1928,7 @@ fn freeze_and_unfreeze_governor_controls_and_mutation_gates() {
     assert!(avail > 0);
     assert_eq!(f.core.recipient_streams(&f.recipient, &0, &10).len(), 1);
     assert_eq!(f.core.sender_streams(&f.sender, &0, &10).len(), 1);
-    assert_eq!(f.core.total_streams(), 1);
+    assert_eq!(f.admin.total_streams(), 1);
     assert_eq!(f.core.schema_version(), INITIAL_SCHEMA_VERSION);
     let status = f.core.treasury_status(&f.token);
     assert_eq!(status.governor, f.governor);
@@ -1943,7 +1942,7 @@ fn freeze_and_unfreeze_governor_controls_and_mutation_gates() {
 
     // Governor unfreezes the contract.
     f.admin.mock_all_auths().set_frozen(&f.governor, &false);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
 
     // Mutations succeed again after unfreeze.
     let withdrawn = f.core.mock_all_auths().withdraw_max(&id);
@@ -1957,7 +1956,7 @@ fn upgrade_timelock_proposal_cancellation_and_execution() {
     let stranger = Address::generate(&f.env);
     let wasm_hash = f.env.deployer().upload_contract_wasm(UPGRADE_WASM);
 
-    assert_eq!(f.core.pending_upgrade(), None);
+    assert_eq!(f.admin.pending_upgrade(), None);
 
     // Non-governor cannot propose upgrade.
     let err = f
@@ -1983,7 +1982,7 @@ fn upgrade_timelock_proposal_cancellation_and_execution() {
         .mock_all_auths()
         .propose_upgrade(&f.governor, &wasm_hash, &MIN_UPGRADE_DELAY_SECONDS);
 
-    let pending = f.core.pending_upgrade().expect("pending upgrade expected");
+    let pending = f.admin.pending_upgrade().expect("pending upgrade expected");
     assert_eq!(pending.new_wasm_hash, wasm_hash);
     assert_eq!(pending.unlock_time, now + MIN_UPGRADE_DELAY_SECONDS);
 
@@ -2015,7 +2014,7 @@ fn upgrade_timelock_proposal_cancellation_and_execution() {
 
     // Governor can cancel the upgrade.
     f.admin.mock_all_auths().cancel_upgrade(&f.governor);
-    assert_eq!(f.core.pending_upgrade(), None);
+    assert_eq!(f.admin.pending_upgrade(), None);
 
     // Cannot execute after cancellation.
     let err = f
@@ -2310,12 +2309,12 @@ impl PStream {
     }
 }
 
-fn scan_all_fees(core: &CoreClient<'_>, token: &Address) -> i128 {
+fn scan_all_fees(admin: &StreamAdminClient<'_>, token: &Address) -> i128 {
     let mut total: i128 = 0;
     let mut start: u64 = 1;
     let mut pages = 0;
     loop {
-        let scan = core.verify_treasury(token, &start, &50);
+        let scan = admin.verify_treasury(token, &start, &50);
         assert_eq!(scan.start_id, start.max(1));
         assert_eq!(scan.token, *token);
         total += scan.fees_in_range;
@@ -2667,7 +2666,7 @@ fn run_fee_property(seed: u64, steps: usize) {
 
         // --- invariants, after every step ---
         assert_eq!(
-            core.total_streams() as usize,
+            admin.total_streams() as usize,
             streams.len(),
             "{ctx}: total_streams"
         );
@@ -2693,7 +2692,7 @@ fn run_fee_property(seed: u64, steps: usize) {
             );
 
             // The verifier always agrees.
-            let scanned = scan_all_fees(&core, &sacs[ti]);
+            let scanned = scan_all_fees(&admin, &sacs[ti]);
             assert_eq!(
                 scanned, charged[ti],
                 "{ctx}: verifier disagrees for token {ti}"

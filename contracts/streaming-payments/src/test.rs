@@ -561,7 +561,7 @@ fn create_streams_rejects_mixed_valid_invalid_batch_atomically() {
         .unwrap_err()
         .unwrap();
     assert_eq!(err, StreamError::ZeroAmount);
-    assert_eq!(f.client.mock_all_auths().total_streams(), 0);
+    assert_eq!(f.admin_client.mock_all_auths().total_streams(), 0);
     assert_eq!(
         TokenClient::new(&f.env, &f.token).balance(&f.sender),
         2 * DEPOSIT
@@ -585,7 +585,7 @@ fn create_streams_accepts_empty_batch_without_creating_streams() {
         .mock_all_auths()
         .create_streams(&f.sender, &soroban_sdk::Vec::new(&f.env));
     assert!(ids.is_empty());
-    assert_eq!(f.client.mock_all_auths().total_streams(), 0);
+    assert_eq!(f.admin_client.mock_all_auths().total_streams(), 0);
 }
 
 #[test]
@@ -611,7 +611,7 @@ fn create_streams_rejects_rate_math_overflow_atomically() {
         .unwrap_err()
         .unwrap();
     assert_eq!(err, StreamError::MathOverflow);
-    assert_eq!(f.client.mock_all_auths().total_streams(), 0);
+    assert_eq!(f.admin_client.mock_all_auths().total_streams(), 0);
     assert_eq!(
         TokenClient::new(&f.env, &f.token).balance(&f.client.address),
         0
@@ -2202,7 +2202,10 @@ fn withdraw_max_emits_withdrawn_event() {
 /// Pages `verify_treasury` from id 1 until `done`, asserting contiguous,
 /// terminating pagination, and returns the summed per-stream fees — the
 /// number that must equal `treasury_status(token).charged_total`.
-fn scan_all_fees(client: &Client<'_>, token: &Address) -> i128 {
+fn scan_all_fees(
+    client: &stream_admin::test_client::StreamAdminClient<'_>,
+    token: &Address,
+) -> i128 {
     let mut total: i128 = 0;
     let mut start: u64 = 1;
     let mut pages = 0;
@@ -2234,7 +2237,7 @@ fn constructor_binds_governor_and_defaults_fees_off() {
     assert_eq!(status.charged_total, 0);
     assert_eq!(status.withdrawn_total, 0);
     assert_eq!(status.collectible, 0);
-    assert_eq!(f.client.total_streams(), 0);
+    assert_eq!(f.admin_client.total_streams(), 0);
 }
 
 #[test]
@@ -2303,7 +2306,7 @@ fn fee_charged_at_creation_accrual_math_unaffected() {
     let status = f.client.treasury_status(&f.token);
     assert_eq!(status.charged_total, fee);
     assert_eq!(status.collectible, fee);
-    assert_eq!(f.client.total_streams(), 1);
+    assert_eq!(f.admin_client.total_streams(), 1);
 }
 
 pub(crate) fn set_policy(f: &Fixture, token: Option<Address>, policy: StreamPolicy) {
@@ -2507,12 +2510,12 @@ fn verify_treasury_scans_reconcile_across_tokens() {
     assert_eq!(f.client.stream_fee(&id1), DEPOSIT / 100);
     assert_eq!(f.client.stream_fee(&id2), DEPOSIT / 100);
     assert_eq!(f.client.stream_fee(&id3), 0);
-    assert_eq!(f.client.total_streams(), 3);
+    assert_eq!(f.admin_client.total_streams(), 3);
 
     // Scans are per-token: token 1's scan skips token 2's fee entry even
     // though the ids interleave.
-    assert_eq!(scan_all_fees(&f.client, &f.token), DEPOSIT / 100);
-    assert_eq!(scan_all_fees(&f.client, &token2), DEPOSIT / 100);
+    assert_eq!(scan_all_fees(&f.admin_client, &f.token), DEPOSIT / 100);
+    assert_eq!(scan_all_fees(&f.admin_client, &token2), DEPOSIT / 100);
     assert_eq!(
         f.client.treasury_status(&f.token).charged_total,
         DEPOSIT / 100
@@ -2524,17 +2527,17 @@ fn verify_treasury_scans_reconcile_across_tokens() {
 
     // Requested windows clamp to the id space; scans past the end are empty
     // and done.
-    let scan = f.client.verify_treasury(&f.token, &1, &u32::MAX);
+    let scan = f.admin_client.verify_treasury(&f.token, &1, &u32::MAX);
     assert_eq!(scan.scanned_count, 3);
     assert!(scan.done);
-    let scan = f.client.verify_treasury(&f.token, &99, &10);
+    let scan = f.admin_client.verify_treasury(&f.token, &99, &10);
     assert_eq!(scan.scanned_count, 0);
     assert_eq!(scan.fees_in_range, 0);
     assert!(scan.done);
 
     // An unknown token scans to all zeros (nothing was ever charged in it).
     let stranger_token = Address::generate(&f.env);
-    assert_eq!(scan_all_fees(&f.client, &stranger_token), 0);
+    assert_eq!(scan_all_fees(&f.admin_client, &stranger_token), 0);
 }
 
 /// Deterministic xorshift64* so property runs are reproducible from their

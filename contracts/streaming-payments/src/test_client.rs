@@ -11,10 +11,10 @@
 use soroban_sdk::{contractclient, Address, BytesN, Env, Symbol, Vec};
 
 use crate::{
-    Advance, BatchEntry, ConditionPredicate, Dispute, FeeScan, HookEventClass, HookFailurePolicy,
+    Advance, BatchEntry, ConditionPredicate, Dispute, HookEventClass, HookFailurePolicy,
     MigrationStatus, PageBounds, PendingOwnership, PendingRateChange, PendingSenderTransfer,
-    PendingUpgrade, RateSegment, ReceivablesConfig, ReputationView, ScheduledIntent, SenderHistory,
-    Stream, StreamCondition, StreamError, StreamHook, StreamInput, StreamLineage, StreamPolicy,
+    RateSegment, ReceivablesConfig, ReputationView, ScheduledIntent, SenderHistory, Stream,
+    StreamCondition, StreamError, StreamHook, StreamInput, StreamLineage, StreamPolicy,
     StreamTemplate, TemplateLineage, TreasuryStatus, WithdrawAllResult, WithdrawEntry,
 };
 use streampay_types::{AdminAction, PeriodSpend, QueuedAssetChange, SponsorConfig};
@@ -109,8 +109,6 @@ pub trait StreamingPaymentsApi {
     #[allow(clippy::too_many_arguments)] // mirrors the contract's scheduling surface
     fn treasury_status(env: Env, token: Address) -> TreasuryStatus;
     fn stream_fee(env: Env, stream_id: u64) -> Result<i128, StreamError>;
-    fn verify_treasury(env: Env, token: Address, start_id: u64, count: u32) -> FeeScan;
-    fn total_streams(env: Env) -> u64;
 
     // ------------------------------------------------------- sponsorship surface
     #[allow(clippy::too_many_arguments)] // mirrors the contract's 6-arg register_sponsor
@@ -124,9 +122,6 @@ pub trait StreamingPaymentsApi {
     ) -> Result<(), StreamError>;
     fn get_stream_policy(env: Env, token: Option<Address>) -> Option<StreamPolicy>;
     fn schema_version(env: Env) -> u32;
-    fn is_frozen(env: Env) -> bool;
-    fn frozen_until(env: Env) -> u64;
-    fn pending_upgrade(env: Env) -> Option<PendingUpgrade>;
     fn migrate_storage(
         env: Env,
         caller: Address,
@@ -212,7 +207,6 @@ pub trait StreamingPaymentsApi {
         attestation: ConditionPredicate,
     ) -> Result<(), StreamError>;
     fn get_condition(env: Env, stream_id: u64) -> Option<StreamCondition>;
-    fn is_release_gated(env: Env, stream_id: u64) -> bool;
 
     // ------------------------------------------------------ stream rate swaps
     fn propose_swap(

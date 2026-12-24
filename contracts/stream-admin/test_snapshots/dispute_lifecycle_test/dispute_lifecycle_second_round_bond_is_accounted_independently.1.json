@@ -1073,6 +1073,21 @@
                       "key": {
                         "vec": [
                           {
+                            "symbol": "DisputeCount"
+                          },
+                          {
+                            "u64": "1"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u32": 2
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
                             "symbol": "Governor"
                           }
                         ]

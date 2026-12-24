@@ -46,11 +46,11 @@
 //! `scripts/verify-fees.ts` automates all three cross-checks (stored
 //! totals vs. scanned fees vs. decoded events) against a public RPC.
 
-pub use streampay_types::{FeeScan, Treasury};
+pub use streampay_types::{FeeScan, Treasury, TreasuryStatus};
 
 use soroban_sdk::{contracttype, Address, Env};
 
-use crate::stream::{DataKey, MAX_PAGE_SIZE, TTL_EXTEND_LEDGERS, TTL_THRESHOLD_LEDGERS};
+use crate::stream::{DataKey, TTL_EXTEND_LEDGERS, TTL_THRESHOLD_LEDGERS};
 use crate::surface::{self, Branch};
 use streampay_types::StreamError;
 
@@ -234,108 +234,4 @@ pub fn put_stream_fee_record(env: &Env, stream_id: u64, record: &StreamFeeRecord
     env.storage()
         .persistent()
         .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_LEDGERS);
-}
-
-#[cfg_attr(
-    not(target_family = "wasm"),
-    doc = " One call snapshot of the treasury state for a token: governance, current"
-)]
-#[cfg_attr(
-    not(target_family = "wasm"),
-    doc = " fee configuration, and the fee ledger totals that verifiers reconcile"
-)]
-#[cfg_attr(
-    not(target_family = "wasm"),
-    doc = " against events and per-stream fees."
-)]
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TreasuryStatus {
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " The token this accounting belongs to."
-    )]
-    pub token: Address,
-    #[cfg_attr(not(target_family = "wasm"), doc = " Current treasury governor.")]
-    pub governor: Address,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Pending governor nominee, if a rotation is awaiting acceptance."
-    )]
-    pub pending_governor: Option<Address>,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Currently configured fee rate in basis points (0 = fees disabled)."
-    )]
-    pub fee_bps: u32,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " The protocol cap on `fee_bps` (published so clients need no constant)."
-    )]
-    pub max_fee_bps: u32,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Total fees ever charged for this token (Σ `FeeCharged` events)."
-    )]
-    pub charged_total: i128,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Total fees ever withdrawn for this token (Σ `FeeWithdrawn` events)."
-    )]
-    pub withdrawn_total: i128,
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Fees currently held: `charged_total - withdrawn_total`."
-    )]
-    pub collectible: i128,
-}
-
-/// One bounded page of the verification scan: sums stored per-stream fees
-/// over `[start_id, start_id + count)` clamped to the live id space, extends
-/// the TTL of every fee entry it touches (an actively-verified ledger never
-/// archives), and reports where to continue. Deliberately bounded per call
-/// (`count` clamped to [`MAX_PAGE_SIZE`]) — no unbounded scans.
-pub fn scan_fees(env: &Env, token: &Address, start_id: u64, count: u32) -> FeeScan {
-    // Next id to hand out; streams occupy ids 1..=next_id-1.
-    let next_id: u64 = env
-        .storage()
-        .persistent()
-        .get(&DataKey::NextStreamId)
-        .unwrap_or(1);
-    let start = start_id.max(1);
-    let end = start
-        .saturating_add((count.min(MAX_PAGE_SIZE)) as u64)
-        .min(next_id);
-
-    let mut fees_in_range: i128 = 0;
-    let mut scanned: u32 = 0;
-    let mut id = start;
-    while id < end {
-        let key = DataKey::StreamFee(id);
-        let stored: Option<StreamFeeRecord> = env.storage().persistent().get(&key);
-        if let Some(record) = stored {
-            // Other tokens' fees share the id space; filter them out so the
-            // scanned sum reconciles exactly with this token's totals.
-            if record.token == *token {
-                // A consistent contract can never overflow here (Σ fees per
-                // token equals charged_total, itself checked on write); the
-                // saturating form keeps even a corrupted scan panic-free.
-                fees_in_range = fees_in_range.saturating_add(record.amount);
-            }
-            env.storage()
-                .persistent()
-                .extend_ttl(&key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_LEDGERS);
-        }
-        id = id.saturating_add(1);
-        scanned = scanned.saturating_add(1);
-    }
-
-    FeeScan {
-        token: token.clone(),
-        start_id: start,
-        scanned_count: scanned,
-        fees_in_range,
-        next_start: end.max(start),
-        done: end >= next_id,
-    }
 }

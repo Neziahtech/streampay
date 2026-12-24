@@ -66,7 +66,7 @@ fn incident_drill_admin_compromise_containment_and_recovery() {
     // Containment: governor freezes via admin; the core flag halts both
     // contracts' settlement paths.
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
     let frozen_recipient = f.recipient_balance();
     let frozen_contract = f.contract_balance();
     let available_at_freeze = f.core.available(&id2);
@@ -109,7 +109,7 @@ fn incident_drill_admin_compromise_containment_and_recovery() {
 
     // Recovery: unfreeze and settlement resumes with conservation exact.
     f.admin.mock_all_auths().set_frozen(&f.governor, &false);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     let withdrawn = f.core.mock_all_auths().withdraw_max(&id2);
     assert!(withdrawn > 0);
     assert_eq!(total_balances(&f), minted);
@@ -132,13 +132,13 @@ fn incident_drill_governor_compromise_rotation_and_recovery() {
         &wasm_hash,
         &streampay_contract::MIN_UPGRADE_DELAY_SECONDS,
     );
-    assert!(f.core.pending_upgrade().is_some());
+    assert!(f.admin.pending_upgrade().is_some());
 
     // Containment freeze (still possible with the governor key; the drill
     // assumes detection + a guardian-held copy — wrong-role freeze is
     // covered in the admin-compromise scenario).
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
     let frozen_recipient = f.recipient_balance();
 
     // Governance is not freeze-gated: rotate the governor during containment.
@@ -161,9 +161,9 @@ fn incident_drill_governor_compromise_rotation_and_recovery() {
         .unwrap();
     assert_eq!(err, StreamError::NotGovernor);
     f.admin.mock_all_auths().cancel_upgrade(&new_governor);
-    assert!(f.core.pending_upgrade().is_none());
+    assert!(f.admin.pending_upgrade().is_none());
     f.admin.mock_all_auths().set_frozen(&new_governor, &false);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
 
     // No funds moved while frozen; settlement resumes, conservation exact.
     assert_eq!(f.recipient_balance(), frozen_recipient);
@@ -183,8 +183,8 @@ fn incident_drill_freeze_auto_expires_and_cannot_be_extended() {
     f.advance_time(5 * DAY);
 
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
-    let until = f.core.frozen_until();
+    assert!(f.admin.is_frozen());
+    let until = f.admin.frozen_until();
     assert!(until > 0);
     assert_eq!(
         until,
@@ -203,12 +203,12 @@ fn incident_drill_freeze_auto_expires_and_cannot_be_extended() {
     // Re-freezing does not move the deadline.
     f.advance_time(DAY);
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert_eq!(f.core.frozen_until(), until);
+    assert_eq!(f.admin.frozen_until(), until);
 
     // Past the maximum, the pause lapses on its own and earned funds
     // are claimable again without any governance action.
     f.advance_time(streampay_contract::MAX_FREEZE_SECONDS);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     let withdrawn = f.core.mock_all_auths().withdraw_max(&id);
     assert!(withdrawn > 0);
 }
@@ -232,7 +232,7 @@ fn incident_drill_second_upgrade_proposal_replaces_and_restarts_timelock() {
         &hash_a,
         &streampay_contract::MIN_UPGRADE_DELAY_SECONDS,
     );
-    let first = f.core.pending_upgrade().unwrap();
+    let first = f.admin.pending_upgrade().unwrap();
     assert_eq!(first.new_wasm_hash, hash_a);
 
     f.advance_time(DAY / 2);
@@ -241,7 +241,7 @@ fn incident_drill_second_upgrade_proposal_replaces_and_restarts_timelock() {
         &hash_b,
         &streampay_contract::MIN_UPGRADE_DELAY_SECONDS,
     );
-    let second = f.core.pending_upgrade().unwrap();
+    let second = f.admin.pending_upgrade().unwrap();
     assert_eq!(second.new_wasm_hash, hash_b);
     assert!(second.unlock_time > first.unlock_time);
     assert_eq!(

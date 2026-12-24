@@ -19,13 +19,13 @@
 
 pub use streampay_types::{Stream, StreamStatus};
 
-use soroban_sdk::{contracttype, Address, BytesN, Env, MuxedAddress, Symbol, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, Env, MuxedAddress, Symbol, TryFromVal, Val, Vec};
 
 use crate::surface::{self, Branch};
 use streampay_types::StreamError;
 pub use streampay_types::{
-    OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer, SenderHistory,
-    SenderTransferRecord, OWNERSHIP_PROPOSAL_TTL_SECONDS, RATE_PROPOSAL_TTL_SECONDS,
+    OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer, PendingUpgrade,
+    SenderHistory, SenderTransferRecord, OWNERSHIP_PROPOSAL_TTL_SECONDS, RATE_PROPOSAL_TTL_SECONDS,
 };
 
 /// Minimum delay for an upgrade proposal timelock: 24 hours.
@@ -236,13 +236,6 @@ pub use streampay_types::{WithdrawEntry, WithdrawOutcome};
     not(target_family = "wasm"),
     doc = " Proposed contract upgrade pending timelock expiration."
 )]
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PendingUpgrade {
-    pub new_wasm_hash: BytesN<32>,
-    pub unlock_time: u64,
-}
-
 #[cfg_attr(
     not(target_family = "wasm"),
     doc = " Progress report for on-chain storage migration."
@@ -1001,6 +994,13 @@ pub fn peek_stream_id(env: &Env) -> u64 {
 }
 
 /// Reserves a contiguous range of stream ids with one persistent write.
+pub fn peek_next_stream_id(env: &Env) -> u64 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::NextStreamId)
+        .unwrap_or(1)
+}
+
 pub fn reserve_stream_ids(env: &Env, count: u32) -> Result<u64, StreamError> {
     let key = DataKey::NextStreamId;
     let first: u64 = env.storage().persistent().get(&key).unwrap_or(1);

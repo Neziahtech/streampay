@@ -43,12 +43,12 @@ use soroban_sdk::{
 };
 use streampay_types::{
     AdminAction, BatchEntry, ConditionAttestation, ConditionPredicate, ConditionStatus, Dispute,
-    HookEventClass, HookFailurePolicy, IntentStatus, LineageChild, LineageInput, OracleConfig,
-    OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer, PeriodSpend,
-    QueuedAssetChange, RateChangeResult, RateSegment, ScheduledIntent, SenderHistory,
-    SponsorConfig, Stream, StreamCondition, StreamError, StreamHook, StreamInput, StreamPolicy,
-    StreamStatus, StreamTemplate, TemplateLineage, VestingTemplate, WithdrawEntry, WithdrawOutcome,
-    MAX_BATCH, MAX_WITHDRAW_BATCH, MIN_BATCH,
+    FeeScan, HookEventClass, HookFailurePolicy, IntentStatus, LineageChild, LineageInput,
+    OracleConfig, OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer,
+    PendingUpgrade, PeriodSpend, QueuedAssetChange, RateChangeResult, RateSegment, ScheduledIntent,
+    SenderHistory, SponsorConfig, Stream, StreamCondition, StreamError, StreamHook, StreamInput,
+    StreamPolicy, StreamStatus, StreamTemplate, TemplateLineage, TreasuryStatus, VestingTemplate,
+    WithdrawEntry, WithdrawOutcome, MAX_BATCH, MAX_WITHDRAW_BATCH, MIN_BATCH,
 };
 
 use crate::surface::Branch;
@@ -167,6 +167,9 @@ pub enum AdminDataKey {
         doc = " Address that may bootstrap governance (the core's governor)."
     )]
     Governor,
+    FrozenUntil,
+    PendingUpgrade,
+    DisputeCount(u64),
 }
 
 /// Client interface for calling the core StreamPay contract.
@@ -289,10 +292,6 @@ pub trait CoreApi {
 
     /// Reads the open dispute of a stream (view on core state).
     fn get_dispute(env: Env, stream_id: u64) -> Result<Dispute, StreamError>;
-
-    /// Number of disputes ever raised on a stream (drives the escalating
-    /// bond; view on core state).
-    fn dispute_count(env: Env, stream_id: u64) -> u32;
 
     /// Raises a dispute on `stream_id`: pulls `bond` from the recipient,
     /// opens the `dispute` record and bumps the round count. Only the wired
@@ -423,9 +422,6 @@ pub trait CoreApi {
         timestamp: u64,
     ) -> Result<(), StreamError>;
 
-    /// Whether the core contract is frozen (view on core state).
-    fn is_frozen(env: Env) -> bool;
-
     /// The refund target of a stream (view on core state; defaults to the
     /// stream's sender when none is set).
     fn refund_target(env: Env, stream_id: u64) -> Result<Address, StreamError>;
@@ -443,6 +439,8 @@ pub trait CoreApi {
 
     /// Reads the oracle configuration, if any (view on core state).
     fn oracle_config(env: Env) -> Option<OracleConfig>;
+    fn treasury_status(env: Env, token: Address) -> TreasuryStatus;
+    fn stream_fee(env: Env, stream_id: u64) -> i128;
 
     /// Reads everything the admin contract needs to plan a split or a merge
     /// of one stream (view on core state).
@@ -677,7 +675,10 @@ impl StreamAdmin {
                 // A host-level failure or a conversion failure means the pair
                 // is mis-deployed — an invariant violation, so it traps.
                 match Self::core_client(env).try_admin_apply(&admin_address, actor, &admin_action) {
-                    Ok(Ok(())) => Ok(()),
+                    Ok(Ok(())) => {
+                        Self::sync_mirror(env, &admin_action);
+                        Ok(())
+                    }
                     Ok(Err(_)) => panic!("core admin_apply return conversion failed"),
                     Err(Ok(e)) => Err(e),
                     Err(Err(_)) => panic!("core admin_apply invocation failed"),
@@ -771,7 +772,10 @@ impl StreamAdmin {
     ) -> Result<(), StreamError> {
         let admin_address = env.current_contract_address();
         match Self::core_client(env).try_admin_apply(&admin_address, actor, action) {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                Self::sync_mirror(env, action);
+                Ok(())
+            }
             Ok(Err(_)) => panic!("core admin_apply return conversion failed"),
             Err(Ok(e)) => Err(e),
             Err(Err(_)) => panic!("core admin_apply invocation failed"),
@@ -834,7 +838,63 @@ impl StreamAdmin {
         if !frozen {
             Self::require_direct_call(&env)?;
         }
-        Self::call_admin_apply(&env, &caller, &AdminAction::SetFrozen(frozen))
+        Self::call_admin_apply(&env, &caller, &AdminAction::SetFrozen(frozen))?;
+        if frozen {
+            let now = env.ledger().timestamp();
+            let until: u64 = env
+                .storage()
+                .instance()
+                .get(&AdminDataKey::FrozenUntil)
+                .unwrap_or(0);
+            if until <= now {
+                env.storage()
+                    .instance()
+                    .set(&AdminDataKey::FrozenUntil, &now.saturating_add(7 * 86_400));
+            }
+        } else {
+            env.storage().instance().remove(&AdminDataKey::FrozenUntil);
+        }
+        Ok(())
+    }
+
+    fn sync_mirror(env: &Env, action: &AdminAction) {
+        let now = env.ledger().timestamp();
+        match action {
+            AdminAction::SetFrozen(true)
+            | AdminAction::BeginMigrationExport
+            | AdminAction::BeginMigrationImport(_) => {
+                if Self::frozen_until(env.clone()) <= now {
+                    env.storage()
+                        .instance()
+                        .set(&AdminDataKey::FrozenUntil, &now.saturating_add(7 * 86_400));
+                }
+            }
+            AdminAction::SetFrozen(false) => {
+                env.storage().instance().remove(&AdminDataKey::FrozenUntil)
+            }
+            AdminAction::ProposeUpgrade(hash, delay) => env.storage().instance().set(
+                &AdminDataKey::PendingUpgrade,
+                &PendingUpgrade {
+                    new_wasm_hash: hash.clone(),
+                    unlock_time: now.saturating_add(*delay),
+                },
+            ),
+            AdminAction::CancelUpgrade | AdminAction::ExecuteUpgrade => env
+                .storage()
+                .instance()
+                .remove(&AdminDataKey::PendingUpgrade),
+            _ => {}
+        }
+    }
+    pub fn is_frozen(env: Env) -> bool {
+        Self::frozen_until(env.clone()) > env.ledger().timestamp()
+    }
+
+    pub fn frozen_until(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&AdminDataKey::FrozenUntil)
+            .unwrap_or(0)
     }
 
     pub fn propose_upgrade(
@@ -848,19 +908,39 @@ impl StreamAdmin {
         Self::call_admin_apply(
             &env,
             &caller,
-            &AdminAction::ProposeUpgrade(new_wasm_hash, delay_seconds),
-        )
+            &AdminAction::ProposeUpgrade(new_wasm_hash.clone(), delay_seconds),
+        )?;
+        env.storage().instance().set(
+            &AdminDataKey::PendingUpgrade,
+            &PendingUpgrade {
+                new_wasm_hash,
+                unlock_time: env.ledger().timestamp().saturating_add(delay_seconds),
+            },
+        );
+        Ok(())
+    }
+
+    pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
+        env.storage().instance().get(&AdminDataKey::PendingUpgrade)
     }
 
     pub fn cancel_upgrade(env: Env, caller: Address) -> Result<(), StreamError> {
         Self::require_governor(&env, &caller)?;
-        Self::call_admin_apply(&env, &caller, &AdminAction::CancelUpgrade)
+        Self::call_admin_apply(&env, &caller, &AdminAction::CancelUpgrade)?;
+        env.storage()
+            .instance()
+            .remove(&AdminDataKey::PendingUpgrade);
+        Ok(())
     }
 
     pub fn execute_upgrade(env: Env, caller: Address) -> Result<(), StreamError> {
         Self::require_governor(&env, &caller)?;
         Self::require_direct_call(&env)?;
-        Self::call_admin_apply(&env, &caller, &AdminAction::ExecuteUpgrade)
+        Self::call_admin_apply(&env, &caller, &AdminAction::ExecuteUpgrade)?;
+        env.storage()
+            .instance()
+            .remove(&AdminDataKey::PendingUpgrade);
+        Ok(())
     }
 
     // ------------------------------------------------------- scheduled intents
@@ -1470,7 +1550,7 @@ impl StreamAdmin {
             Err(Err(_)) => panic!("core get_dispute invocation failed"),
         }
         s.recipient.require_auth();
-        let count = Self::core_client(&env).dispute_count(&stream_id);
+        let count = Self::dispute_count(env.clone(), stream_id);
         let bond = streampay_types::required_bond(s.deposit, count)?;
         let now = env.ledger().timestamp();
         let d = Dispute {
@@ -1495,6 +1575,10 @@ impl StreamAdmin {
             expires_at: d.expires_at,
         }
         .publish(&env);
+        env.storage().instance().set(
+            &AdminDataKey::DisputeCount(stream_id),
+            &count.saturating_add(1),
+        );
         Ok(d)
     }
 
@@ -1580,6 +1664,13 @@ impl StreamAdmin {
         }
     }
 
+    pub fn dispute_count(env: Env, stream_id: u64) -> u32 {
+        env.storage()
+            .instance()
+            .get(&AdminDataKey::DisputeCount(stream_id))
+            .unwrap_or(0)
+    }
+
     pub fn required_dispute_bond(env: Env, stream_id: u64) -> Result<i128, StreamError> {
         let s = match Self::core_client(&env).try_get_stream(&stream_id) {
             Ok(Ok(s)) => s,
@@ -1587,7 +1678,7 @@ impl StreamAdmin {
             Err(Ok(e)) => return Err(e),
             Err(Err(_)) => panic!("core get_stream invocation failed"),
         };
-        let count = Self::core_client(&env).dispute_count(&stream_id);
+        let count = Self::dispute_count(env.clone(), stream_id);
         streampay_types::required_bond(s.deposit, count)
     }
 
@@ -2062,7 +2153,7 @@ impl StreamAdmin {
     // events.
 
     fn require_not_frozen(env: &Env) -> Result<(), StreamError> {
-        if Self::core_client(env).is_frozen() {
+        if Self::is_frozen(env.clone()) {
             return Err(surface::reject(surface::Branch::ContractFrozen));
         }
         Ok(())
@@ -2493,6 +2584,59 @@ impl StreamAdmin {
     )]
     pub fn get_condition(env: Env, stream_id: u64) -> Option<StreamCondition> {
         Self::read_condition(&env, stream_id)
+    }
+
+    pub fn total_streams(env: Env) -> u64 {
+        let client = Self::core_client(&env);
+        let exists = |id: u64| {
+            client
+                .try_get_stream(&id)
+                .ok()
+                .and_then(|r| r.ok())
+                .is_some()
+        };
+        if !exists(1) {
+            return 0;
+        }
+        let (mut lo, mut hi) = (1u64, 2u64);
+        while exists(hi) {
+            lo = hi;
+            hi = hi.saturating_mul(2);
+        }
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            if exists(mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+    pub fn verify_treasury(env: Env, token: Address, start_id: u64, page_size: u32) -> FeeScan {
+        let client = Self::core_client(&env);
+        let total = Self::total_streams(env.clone());
+        let page = page_size.min(50);
+        let mut fees_in_range: i128 = 0;
+        let mut scanned_count: u32 = 0;
+        let mut id = start_id.max(1);
+        while scanned_count < page && id <= total {
+            if let Some(stream) = client.try_get_stream(&id).ok().and_then(|r| r.ok()) {
+                if stream.token == token {
+                    fees_in_range = fees_in_range.saturating_add(client.stream_fee(&id));
+                }
+            }
+            scanned_count += 1;
+            id += 1;
+        }
+        FeeScan {
+            token,
+            start_id: start_id.max(1),
+            scanned_count,
+            fees_in_range,
+            next_start: id,
+            done: id > total,
+        }
     }
 
     #[cfg_attr(

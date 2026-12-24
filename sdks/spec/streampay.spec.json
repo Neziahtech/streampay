@@ -727,37 +727,6 @@
       "contract": "core"
     },
     {
-      "name": "verify_treasury",
-      "doc": "One bounded page of the fee verification scan: sums stored\nper-stream fees for `token` over a window of the stream-id space\n(`count` clamped to [`MAX_PAGE_SIZE`]). Page from id 1 until `done`\nis true; the summed `fees_in_range` values must equal\n`treasury_status(token).charged_total` — and both must equal the\namounts in the contract's `FeeCharged` events. That three-way\nequality is the treasury invariant, verifiable by anyone from\npublic reads alone (see `scripts/verify-fees.ts`).",
-      "args": [
-        {
-          "name": "token",
-          "type": "address"
-        },
-        {
-          "name": "start_id",
-          "type": "u64"
-        },
-        {
-          "name": "count",
-          "type": "u32"
-        }
-      ],
-      "returns": "FeeScan",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
-      "name": "total_streams",
-      "doc": "Number of streams ever created (ids are `1..=total_streams()`).\nPublic convenience for verifiers to know the scan range.",
-      "args": [],
-      "returns": "u64",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
       "name": "policy_is_asset_allowed",
       "doc": "Initializes the policy module with `admin`. Callable once only; panics\nif called again. Admin authorization is required.",
       "args": [
@@ -794,35 +763,6 @@
       "doc": "Returns the current schema version of stored contract state.",
       "args": [],
       "returns": "u32",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
-      "name": "is_frozen",
-      "doc": "Returns whether mutating contract operations are currently frozen.",
-      "args": [],
-      "returns": "bool",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
-      "name": "frozen_until",
-      "doc": "Ledger timestamp at which the emergency freeze auto-expires (0 = none recorded).\nEarned funds are claimable again by this time at the latest (issue #1015).",
-      "args": [],
-      "returns": "u64",
-      "error": null,
-      "mutating": true,
-      "contract": "core"
-    },
-    {
-      "name": "pending_upgrade",
-      "doc": "Read-only view of any pending upgrade proposal.",
-      "args": [],
-      "returns": {
-        "option": "PendingUpgrade"
-      },
       "error": null,
       "mutating": false,
       "contract": "core"
@@ -1044,22 +984,8 @@
       "contract": "core"
     },
     {
-      "name": "dispute_count",
-      "doc": "Number of disputes ever raised on a stream (drives the escalating\nbond). View on core state, used by the admin contract.",
-      "args": [
-        {
-          "name": "stream_id",
-          "type": "u64"
-        }
-      ],
-      "returns": "u32",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
       "name": "admin_dispute_raise",
-      "doc": "Raises a dispute on `stream_id`: pulls the `bond` from the recipient,\nopens the `dispute` record and bumps the round count. Only the wired\nadmin contract may call it. The admin contract already validated the\nstream is active, no dispute is open, and computed the bond; this\nsetter only applies the effects. Returns nothing; the admin contract\nemits `DisputeRaised`.",
+      "doc": "Number of disputes ever raised on a stream (drives the escalating\nbond). View on core state, used by the admin contract.\nRaises a dispute on `stream_id`: pulls the `bond` from the recipient,\nopens the `dispute` record and bumps the round count. Only the wired\nadmin contract may call it. The admin contract already validated the\nstream is active, no dispute is open, and computed the bond; this\nsetter only applies the effects. Returns nothing; the admin contract\nemits `DisputeRaised`.",
       "args": [
         {
           "name": "admin",
@@ -1712,20 +1638,6 @@
       "contract": "core"
     },
     {
-      "name": "is_release_gated",
-      "doc": "",
-      "args": [
-        {
-          "name": "stream_id",
-          "type": "u64"
-        }
-      ],
-      "returns": "bool",
-      "error": null,
-      "mutating": false,
-      "contract": "core"
-    },
-    {
       "name": "propose_swap",
       "doc": "Proposes a two-party stream rate swap linking `leg_a_id` and `leg_b_id`.",
       "args": [
@@ -2319,6 +2231,24 @@
       "contract": "admin"
     },
     {
+      "name": "is_frozen",
+      "doc": "",
+      "args": [],
+      "returns": "bool",
+      "error": null,
+      "mutating": false,
+      "contract": "admin"
+    },
+    {
+      "name": "frozen_until",
+      "doc": "",
+      "args": [],
+      "returns": "u64",
+      "error": null,
+      "mutating": true,
+      "contract": "admin"
+    },
+    {
       "name": "propose_upgrade",
       "doc": "",
       "args": [
@@ -2338,6 +2268,17 @@
       "returns": "void",
       "error": "StreamError",
       "mutating": true,
+      "contract": "admin"
+    },
+    {
+      "name": "pending_upgrade",
+      "doc": "",
+      "args": [],
+      "returns": {
+        "option": "PendingUpgrade"
+      },
+      "error": null,
+      "mutating": false,
       "contract": "admin"
     },
     {
@@ -2958,6 +2899,20 @@
       "contract": "admin"
     },
     {
+      "name": "dispute_count",
+      "doc": "",
+      "args": [
+        {
+          "name": "stream_id",
+          "type": "u64"
+        }
+      ],
+      "returns": "u32",
+      "error": null,
+      "mutating": false,
+      "contract": "admin"
+    },
+    {
       "name": "required_dispute_bond",
       "doc": "",
       "args": [
@@ -3377,6 +3332,37 @@
       "returns": {
         "option": "StreamCondition"
       },
+      "error": null,
+      "mutating": false,
+      "contract": "admin"
+    },
+    {
+      "name": "total_streams",
+      "doc": "",
+      "args": [],
+      "returns": "u64",
+      "error": null,
+      "mutating": false,
+      "contract": "admin"
+    },
+    {
+      "name": "verify_treasury",
+      "doc": "",
+      "args": [
+        {
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "name": "start_id",
+          "type": "u64"
+        },
+        {
+          "name": "page_size",
+          "type": "u32"
+        }
+      ],
+      "returns": "FeeScan",
       "error": null,
       "mutating": false,
       "contract": "admin"
@@ -4201,24 +4187,8 @@
       ]
     },
     {
-      "name": "PendingUpgrade",
-      "doc": "Proposed contract upgrade pending timelock expiration.",
-      "fields": [
-        {
-          "name": "new_wasm_hash",
-          "type": "bytes32",
-          "doc": ""
-        },
-        {
-          "name": "unlock_time",
-          "type": "u64",
-          "doc": ""
-        }
-      ]
-    },
-    {
       "name": "MigrationStatus",
-      "doc": "Progress report for on-chain storage migration.",
+      "doc": "Proposed contract upgrade pending timelock expiration.\nProgress report for on-chain storage migration.",
       "fields": [
         {
           "name": "current_version",
@@ -4260,54 +4230,6 @@
           "name": "amount",
           "type": "i128",
           "doc": ""
-        }
-      ]
-    },
-    {
-      "name": "TreasuryStatus",
-      "doc": "One call snapshot of the treasury state for a token: governance, current\nfee configuration, and the fee ledger totals that verifiers reconcile\nagainst events and per-stream fees.",
-      "fields": [
-        {
-          "name": "token",
-          "type": "address",
-          "doc": "The token this accounting belongs to."
-        },
-        {
-          "name": "governor",
-          "type": "address",
-          "doc": "Current treasury governor."
-        },
-        {
-          "name": "pending_governor",
-          "type": {
-            "option": "address"
-          },
-          "doc": "Pending governor nominee, if a rotation is awaiting acceptance."
-        },
-        {
-          "name": "fee_bps",
-          "type": "u32",
-          "doc": "Currently configured fee rate in basis points (0 = fees disabled)."
-        },
-        {
-          "name": "max_fee_bps",
-          "type": "u32",
-          "doc": "The protocol cap on `fee_bps` (published so clients need no constant)."
-        },
-        {
-          "name": "charged_total",
-          "type": "i128",
-          "doc": "Total fees ever charged for this token (Σ `FeeCharged` events)."
-        },
-        {
-          "name": "withdrawn_total",
-          "type": "i128",
-          "doc": "Total fees ever withdrawn for this token (Σ `FeeWithdrawn` events)."
-        },
-        {
-          "name": "collectible",
-          "type": "i128",
-          "doc": "Fees currently held: `charged_total - withdrawn_total`."
         }
       ]
     },
@@ -5649,6 +5571,70 @@
         {
           "name": "registered_by",
           "type": "address",
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "TreasuryStatus",
+      "doc": "",
+      "fields": [
+        {
+          "name": "token",
+          "type": "address",
+          "doc": "The token this accounting belongs to."
+        },
+        {
+          "name": "governor",
+          "type": "address",
+          "doc": "Current treasury governor."
+        },
+        {
+          "name": "pending_governor",
+          "type": {
+            "option": "address"
+          },
+          "doc": "Pending governor nominee, if a rotation is awaiting acceptance."
+        },
+        {
+          "name": "fee_bps",
+          "type": "u32",
+          "doc": "Currently configured fee rate in basis points (0 = fees disabled)."
+        },
+        {
+          "name": "max_fee_bps",
+          "type": "u32",
+          "doc": "The protocol cap on `fee_bps` (published so clients need no constant)."
+        },
+        {
+          "name": "charged_total",
+          "type": "i128",
+          "doc": "Total fees ever charged for this token (Σ `FeeCharged` events)."
+        },
+        {
+          "name": "withdrawn_total",
+          "type": "i128",
+          "doc": "Total fees ever withdrawn for this token (Σ `FeeWithdrawn` events)."
+        },
+        {
+          "name": "collectible",
+          "type": "i128",
+          "doc": "Fees currently held: `charged_total - withdrawn_total`."
+        }
+      ]
+    },
+    {
+      "name": "PendingUpgrade",
+      "doc": "",
+      "fields": [
+        {
+          "name": "new_wasm_hash",
+          "type": "bytes32",
+          "doc": ""
+        },
+        {
+          "name": "unlock_time",
+          "type": "u64",
           "doc": ""
         }
       ]

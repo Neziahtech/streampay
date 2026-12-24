@@ -1507,3 +1507,52 @@ pub struct StreamHook {
     pub failure_policy: HookFailurePolicy,
     pub registered_by: Address,
 }
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TreasuryStatus {
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The token this accounting belongs to."
+    )]
+    pub token: Address,
+    #[cfg_attr(not(target_family = "wasm"), doc = " Current treasury governor.")]
+    pub governor: Address,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Pending governor nominee, if a rotation is awaiting acceptance."
+    )]
+    pub pending_governor: Option<Address>,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Currently configured fee rate in basis points (0 = fees disabled)."
+    )]
+    pub fee_bps: u32,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " The protocol cap on `fee_bps` (published so clients need no constant)."
+    )]
+    pub max_fee_bps: u32,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Total fees ever charged for this token (Σ `FeeCharged` events)."
+    )]
+    pub charged_total: i128,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Total fees ever withdrawn for this token (Σ `FeeWithdrawn` events)."
+    )]
+    pub withdrawn_total: i128,
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        doc = " Fees currently held: `charged_total - withdrawn_total`."
+    )]
+    pub collectible: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingUpgrade {
+    pub new_wasm_hash: BytesN<32>,
+    pub unlock_time: u64,
+}

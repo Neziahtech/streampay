@@ -418,6 +418,35 @@
                       "val": {
                         "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK3IM"
                       }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "PendingUpgrade"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "new_wasm_hash"
+                            },
+                            "val": {
+                              "bytes": "b000000000000000000000000000000000000000000000000000000000000000"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "unlock_time"
+                            },
+                            "val": {
+                              "u64": "129600"
+                            }
+                          }
+                        ]
+                      }
                     }
                   ]
                 }

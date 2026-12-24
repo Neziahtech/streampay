@@ -92,15 +92,6 @@ pub fn delete_dispute(env: &Env, stream_id: u64) {
         .remove(&DisputeKey::Active(stream_id));
 }
 
-/// Number of disputes previously raised on this stream (drives the next
-/// bond round). Absent key means zero.
-pub fn dispute_count(env: &Env, stream_id: u64) -> u32 {
-    env.storage()
-        .persistent()
-        .get(&DisputeKey::Count(stream_id))
-        .unwrap_or(0)
-}
-
 /// Records a newly raised dispute round and returns the updated count.
 pub fn bump_dispute_count(env: &Env, stream_id: u64) -> u32 {
     let key = DisputeKey::Count(stream_id);

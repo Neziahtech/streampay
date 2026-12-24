@@ -12,10 +12,10 @@
 
 use soroban_sdk::{contractclient, Address, BytesN, Env, Symbol, Vec};
 use streampay_types::{
-    BatchEntry, ConditionPredicate, Dispute, HookEventClass, HookFailurePolicy, PendingOwnership,
-    PendingRateChange, PendingSenderTransfer, PeriodSpend, QueuedAssetChange, ScheduledIntent,
-    SponsorConfig, StreamCondition, StreamError, StreamHook, StreamInput, StreamPolicy,
-    StreamTemplate, TemplateLineage, VestingTemplate, WithdrawEntry,
+    BatchEntry, ConditionPredicate, Dispute, FeeScan, HookEventClass, HookFailurePolicy,
+    PendingOwnership, PendingRateChange, PendingSenderTransfer, PendingUpgrade, PeriodSpend,
+    QueuedAssetChange, ScheduledIntent, SponsorConfig, StreamCondition, StreamError, StreamHook,
+    StreamInput, StreamPolicy, StreamTemplate, TemplateLineage, VestingTemplate, WithdrawEntry,
 };
 
 use crate::governance::{GovernanceAction, Proposal};
@@ -28,7 +28,12 @@ use crate::templates::{TemplateMigrationEntry, TemplateMigrationSummary};
 pub trait StreamAdminApi {
     fn core_contract(env: Env) -> Address;
     fn governor(env: Env) -> Address;
-
+    fn is_frozen(env: Env) -> bool;
+    fn frozen_until(env: Env) -> u64;
+    fn total_streams(env: Env) -> u64;
+    fn pending_upgrade(env: Env) -> Option<PendingUpgrade>;
+    fn verify_treasury(env: Env, token: Address, start_id: u64, page_size: u32) -> FeeScan;
+    fn dispute_count(env: Env, stream_id: u64) -> u32;
     // ------------------------------------------------------------ governance
     fn governance_bootstrap(
         env: Env,

@@ -473,7 +473,10 @@ fn export_import_round_trip_replays_state() {
     let session = source.migration_export().expect("session");
     assert_eq!(session.phase, ExportPhase::Exported);
     assert_eq!(session.root, Some(root));
-    assert!(source.is_frozen(), "source must stay frozen after export");
+    assert!(
+        p.source.admin.is_frozen(),
+        "source must stay frozen after export"
+    );
     assert_eq!(session.total_value, expected_value(&records));
     assert!(session.total_value > 0);
 
@@ -498,8 +501,14 @@ fn export_import_round_trip_replays_state() {
     assert_eq!(import.records_done, import.records);
     assert_eq!(import.value_done, import.total_value);
     assert_eq!(import.total_value, session.total_value);
-    assert!(target.is_frozen(), "target stays frozen after import");
-    assert_eq!(target.total_streams(), source.total_streams());
+    assert!(
+        p.target.admin.is_frozen(),
+        "target stays frozen after import"
+    );
+    assert_eq!(
+        p.target.admin.total_streams(),
+        p.source.admin.total_streams()
+    );
 
     for record in &records {
         match record {
@@ -853,7 +862,7 @@ fn export_freezes_the_source() {
     let p = setup_pair();
     p.populate();
     p.begin_export().expect("begin export");
-    assert!(p.source.core.is_frozen());
+    assert!(p.source.admin.is_frozen());
     let now = p.now();
     let err = p
         .source
@@ -948,7 +957,7 @@ fn governance_gates_migration_begins_and_rejects_unauthorized() {
     p.begin_export().expect("governed begin_export");
     let session = p.source.core.migration_export().expect("export session");
     assert_eq!(session.phase, ExportPhase::Exporting);
-    assert!(p.source.core.is_frozen());
+    assert!(p.source.admin.is_frozen());
 }
 
 #[test]

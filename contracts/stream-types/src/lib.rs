@@ -20,11 +20,12 @@ pub use types::{
     ConditionAttestation, ConditionPredicate, ConditionStatus, Dispute, FeeScan, IntentStatus,
     LineageChild, LineageInput, OracleConfig, OracleReport, PeriodSpend, RateSegment,
     ReputationRecord, ReputationView, ResolvedTime, ScheduledIntent, SponsorConfig, Stream,
-    StreamCondition, StreamPolicy, StreamStatus, Treasury, WithdrawEntry, WithdrawOutcome,
+    StreamCondition, StreamPolicy, StreamStatus, Treasury, TreasuryStatus, WithdrawEntry,
+    WithdrawOutcome,
 };
 pub use types::{
-    OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer, QueuedAssetChange,
-    RateChangeResult, SenderHistory, SenderTransferRecord, DISPUTE_BOND_BPS,
+    OwnershipRole, PendingOwnership, PendingRateChange, PendingSenderTransfer, PendingUpgrade,
+    QueuedAssetChange, RateChangeResult, SenderHistory, SenderTransferRecord, DISPUTE_BOND_BPS,
     DISPUTE_TIMEOUT_SECONDS, MAX_DURATION_SECONDS, MAX_RATE_SEGMENTS, MAX_WITHDRAW_BATCH,
     MIN_DISPUTE_BOND, OWNERSHIP_PROPOSAL_TTL_SECONDS, RATE_PROPOSAL_TTL_SECONDS,
 };

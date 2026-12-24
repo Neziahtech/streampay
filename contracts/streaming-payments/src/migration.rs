@@ -326,7 +326,6 @@ pub struct MigrationProof {
 pub trait MigrationSourceApi {
     fn migration_export(env: Env) -> Option<ExportSession>;
     fn migration_page_root(env: Env, page: u32) -> Option<BytesN<32>>;
-    fn is_frozen(env: Env) -> bool;
 }
 
 // ---------------------------------------------------------------------------
@@ -838,7 +837,12 @@ pub fn begin_import(
     let source_session = client
         .migration_export()
         .ok_or_else(|| surface::reject(Branch::MigrationNoSession))?;
-    if source_session.phase != ExportPhase::Exported || !client.is_frozen() {
+    if source_session.phase != ExportPhase::Exported
+        || env.ledger().timestamp()
+            >= source_session
+                .started_at
+                .saturating_add(crate::stream::MAX_FREEZE_SECONDS)
+    {
         return Err(surface::reject(Branch::MigrationSourceExportNotFinal));
     }
     let root = source_session

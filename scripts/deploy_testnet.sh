@@ -246,7 +246,7 @@ is_contract_active() {
   # Invoke a light read call to verify contract deployment liveness
   stellar contract invoke \
     --id "$cid" --source "$DEPLOYER_KEY" --network "$NETWORK" \
-    -- total_streams >/dev/null 2>&1 && return 0
+    -- schema_version >/dev/null 2>&1 && return 0
   return 1
 }
 

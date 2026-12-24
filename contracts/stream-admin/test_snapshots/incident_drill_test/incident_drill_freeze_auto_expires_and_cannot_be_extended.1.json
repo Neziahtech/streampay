@@ -725,6 +725,18 @@
                       "key": {
                         "vec": [
                           {
+                            "symbol": "FrozenUntil"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u64": "1036800"
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
                             "symbol": "Governor"
                           }
                         ]

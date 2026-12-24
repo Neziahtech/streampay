@@ -332,7 +332,9 @@ impl DifferentialHarness {
         }
 
         // 3. Total streams match
-        let c_total = self.client.total_streams();
+        let c_total = self.env.as_contract(&self.contract_id, || {
+            crate::stream::peek_next_stream_id(&self.env).saturating_sub(1)
+        });
         let m_total = self.model.total_streams();
         assert_eq!(
             c_total, m_total,

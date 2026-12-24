@@ -301,8 +301,15 @@ fn upgrade_replay_preserves_every_record() {
     // 5. The in-development build reads back every scenario record with
     //    the exact typed values the scenario wrote.
     assert_eq!(client.schema_version(), 2);
-    assert_eq!(client.total_streams(), 6);
-    assert!(!client.is_frozen(), "the scenario ends unfrozen");
+    assert_eq!(
+        env.as_contract(&client.address, || crate::stream::peek_next_stream_id(&env)
+            .saturating_sub(1)),
+        6
+    );
+    assert!(
+        !env.as_contract(&client.address, || crate::stream::is_frozen(&env)),
+        "the scenario ends unfrozen"
+    );
     for id in [out.s1, out.s2, out.s3, out.s4, out.s5, out.s6] {
         let s = client.get_stream(&id);
         assert_eq!(s.id, id, "stream identity changed across the upgrade");
@@ -351,7 +358,7 @@ fn upgrade_replay_preserves_every_record() {
         "executed allowlist removal must survive the upgrade"
     );
     assert_eq!(
-        client.pending_upgrade(),
+        env.as_contract(&client.address, || crate::stream::pending_upgrade(&env)),
         None,
         "PendingUpgrade must be cleared by the executed upgrade"
     );

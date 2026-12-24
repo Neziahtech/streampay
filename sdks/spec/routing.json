@@ -16,11 +16,13 @@
     "create_streams",
     "create_streams_batch",
     "deprecate_template",
+    "dispute_count",
     "enroll_beneficiary",
     "execute_scheduled",
     "execute_upgrade",
     "expire_dispute",
     "expire_sender_transfer",
+    "frozen_until",
     "get_beneficiary_public_key",
     "get_hook",
     "get_intent",
@@ -44,6 +46,8 @@
     "import_legacy_intent",
     "instantiate_template",
     "instantiate_vesting_template",
+    "is_frozen",
+    "is_release_gated",
     "is_template_deprecated",
     "list_templates",
     "merge_streams",
@@ -52,6 +56,7 @@
     "pending_ownership_transfer",
     "pending_rate_change",
     "pending_sender_transfer",
+    "pending_upgrade",
     "policy_accept_handoff",
     "policy_admin",
     "policy_cancel_handoff",
@@ -89,8 +94,10 @@
     "sponsored_withdraw",
     "submit_oracle_time",
     "supersede_template",
+    "total_streams",
     "unregister_hook",
     "verify_template_lineage",
+    "verify_treasury",
     "withdraw_many",
     "withdraw_treasury"
   ],
@@ -143,9 +150,7 @@
     "create_stream_with_nft",
     "create_stream_with_oracle",
     "create_stream_with_refund",
-    "dispute_count",
     "draw_advance",
-    "frozen_until",
     "get_advance",
     "get_condition_attestation",
     "get_receivables_config",
@@ -154,7 +159,6 @@
     "get_stream_policy",
     "get_stream_swap_id",
     "get_swap",
-    "is_frozen",
     "is_sweepable",
     "lineage_input",
     "migrate_storage",
@@ -173,7 +177,6 @@
     "oracle_config",
     "oracle_report",
     "pause_stream",
-    "pending_upgrade",
     "policy_is_asset_allowed",
     "propose_swap",
     "rate_segments",
@@ -195,10 +198,8 @@
     "stream_record_version",
     "sweep_stream",
     "top_up",
-    "total_streams",
     "treasury_status",
     "unwind_swap",
-    "verify_treasury",
     "withdraw",
     "withdraw_max"
   ],
@@ -493,7 +494,7 @@
     },
     "dispute_count": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": false
     },
@@ -535,7 +536,7 @@
     },
     "frozen_until": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": true
     },
@@ -741,14 +742,13 @@
     },
     "is_frozen": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": false
     },
     "is_release_gated": {
       "contracts": [
-        "admin",
-        "core"
+        "admin"
       ],
       "mutating": false
     },
@@ -910,7 +910,7 @@
     },
     "pending_upgrade": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": false
     },
@@ -1271,7 +1271,7 @@
     },
     "total_streams": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": false
     },
@@ -1301,7 +1301,7 @@
     },
     "verify_treasury": {
       "contracts": [
-        "core"
+        "admin"
       ],
       "mutating": false
     },
@@ -1334,8 +1334,7 @@
   "shared_methods": [
     "get_condition",
     "get_dispute",
-    "is_release_gated",
     "sender_history"
   ],
-  "spec_fingerprint": "56e9d11d56ad150e60bf9ef50a72036eaebbb2b1a339ebe7604bda8ad9039ceb"
+  "spec_fingerprint": "0dbe9008081f6d6f8673fb6d38c6a4e23df005621a051a883f6b746c70d48ac0"
 }

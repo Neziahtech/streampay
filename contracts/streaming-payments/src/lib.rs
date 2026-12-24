@@ -2264,59 +2264,6 @@ impl StreamingPayments {
         Ok(treasury::stream_fee(&env, stream_id))
     }
 
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " One bounded page of the fee verification scan: sums stored"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " per-stream fees for `token` over a window of the stream-id space"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " (`count` clamped to [`MAX_PAGE_SIZE`]). Page from id 1 until `done`"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " is true; the summed `fees_in_range` values must equal"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " `treasury_status(token).charged_total` — and both must equal the"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " amounts in the contract's `FeeCharged` events. That three-way"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " equality is the treasury invariant, verifiable by anyone from"
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " public reads alone (see `scripts/verify-fees.ts`)."
-    )]
-    pub fn verify_treasury(env: Env, token: Address, start_id: u64, count: u32) -> FeeScan {
-        treasury::scan_fees(&env, &token, start_id, count)
-    }
-
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Number of streams ever created (ids are `1..=total_streams()`)."
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Public convenience for verifiers to know the scan range."
-    )]
-    pub fn total_streams(env: Env) -> u64 {
-        let next: u64 = env
-            .storage()
-            .persistent()
-            .get(&stream::DataKey::NextStreamId)
-            .unwrap_or(1);
-        next.saturating_sub(1)
-    }
-
     // ------------------------------------------------------------- policy --
     //
     // The optional asset allowlist and governance layer: restricts which assets
@@ -2348,26 +2295,6 @@ impl StreamingPayments {
     )]
     pub fn schema_version(env: Env) -> u32 {
         stream::schema_version(&env)
-    }
-
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Returns whether mutating contract operations are currently frozen."
-    )]
-    pub fn is_frozen(env: Env) -> bool {
-        stream::is_frozen(&env)
-    }
-
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Ledger timestamp at which the emergency freeze auto-expires (0 = none recorded)."
-    )]
-    #[cfg_attr(
-        not(target_family = "wasm"),
-        doc = " Earned funds are claimable again by this time at the latest (issue #1015)."
-    )]
-    pub fn frozen_until(env: Env) -> u64 {
-        stream::frozen_until(&env)
     }
 
     fn apply_set_frozen(env: &Env, actor: &Address, frozen: bool) -> Result<(), StreamError> {
@@ -2453,14 +2380,6 @@ impl StreamingPayments {
 
     #[cfg_attr(
         not(target_family = "wasm"),
-        doc = " Read-only view of any pending upgrade proposal."
-    )]
-    pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
-        stream::pending_upgrade(&env)
-    }
-
-    #[cfg_attr(
-        not(target_family = "wasm"),
         doc = " Migrates a batch of streams from schema v1 to schema v2. Governor-only."
     )]
     #[cfg_attr(not(target_family = "wasm"), doc = "")]
@@ -2507,7 +2426,7 @@ impl StreamingPayments {
             return Err(surface::reject(Branch::AlreadyMigrated));
         }
 
-        let total = Self::total_streams(env.clone());
+        let total = stream::peek_next_stream_id(&env).saturating_sub(1);
         let batch_size = count.clamp(1, stream::MAX_MIGRATION_BATCH_SIZE) as u64;
 
         if total == 0 {
@@ -2587,7 +2506,7 @@ impl StreamingPayments {
     pub fn migration_progress(env: Env) -> MigrationStatus {
         let current_version = stream::schema_version(&env);
         let cursor = stream::migration_cursor(&env);
-        let total = Self::total_streams(env);
+        let total = stream::peek_next_stream_id(&env).saturating_sub(1);
         let is_complete = current_version >= stream::TARGET_SCHEMA_VERSION;
         MigrationStatus {
             current_version,
@@ -2997,10 +2916,6 @@ impl StreamingPayments {
         not(target_family = "wasm"),
         doc = " bond). View on core state, used by the admin contract."
     )]
-    pub fn dispute_count(env: Env, stream_id: u64) -> u32 {
-        dispute::dispute_count(&env, stream_id)
-    }
-
     #[cfg_attr(
         not(target_family = "wasm"),
         doc = " Raises a dispute on `stream_id`: pulls the `bond` from the recipient,"
@@ -4022,10 +3937,6 @@ impl StreamingPayments {
 
     pub fn get_condition(env: Env, stream_id: u64) -> Option<StreamCondition> {
         oracle::get_condition(&env, stream_id)
-    }
-
-    pub fn is_release_gated(env: Env, stream_id: u64) -> bool {
-        oracle::is_release_gated(&env, stream_id)
     }
 
     // --------------------------------------------------------- stream rate swaps

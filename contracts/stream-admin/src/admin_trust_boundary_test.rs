@@ -286,9 +286,9 @@ fn non_wired_callers_are_refused_on_every_admin_apply_entrypoint() {
 
     // Nothing mutated and no funds moved.
     assert_eq!(f.core.get_stream(&id), before_stream);
-    assert_eq!(f.core.total_streams(), 2);
+    assert_eq!(f.admin.total_streams(), 2);
     assert_eq!(f.contract_balance(), before_escrow);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(f.core.treasury_status(&f.token).fee_bps, 0);
     assert_eq!(f.core.treasury_status(&f.token).governor, f.governor);
 
@@ -298,7 +298,9 @@ fn non_wired_callers_are_refused_on_every_admin_apply_entrypoint() {
         .set_fee_bps(&f.governor, &MAX_FEE_BPS);
     assert_eq!(f.core.treasury_status(&f.token).fee_bps, MAX_FEE_BPS);
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f
+        .env
+        .as_contract(&f.core_id, || streampay_contract::stream::is_frozen(&f.env)));
     // While frozen, a non-wired caller still gets the auth refusal, not
     // the freeze refusal: the gate is checked first on every setter.
     assert_eq!(
@@ -330,7 +332,7 @@ fn non_wired_callers_are_refused_on_every_admin_apply_entrypoint() {
         StreamError::ContractFrozen
     );
     f.admin.mock_all_auths().set_frozen(&f.governor, &false);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
 }
 
 #[test]
@@ -351,14 +353,16 @@ fn naming_the_wired_admin_without_being_it_is_refused() {
     assert!(core
         .try_admin_apply_ownership_transfer(&f.admin_id, &id, &OwnershipRole::Recipient, &stranger,)
         .is_err());
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(f.core.get_stream(&id).recipient, f.recipient);
 
     // The wired contract itself, invoking through its own entrypoint,
     // passes the same gate.
     f.env.mock_all_auths();
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f
+        .env
+        .as_contract(&f.core_id, || streampay_contract::stream::is_frozen(&f.env)));
 }
 
 #[test]
@@ -467,7 +471,7 @@ fn unwired_core_refuses_everything_and_wiring_is_one_time_governor_only() {
         .set_admin_contract(&governor, &admin_id);
     let admin = StreamAdminClient::new(&f.env, &admin_id);
     admin.mock_all_auths().set_frozen(&governor, &true);
-    assert!(core.is_frozen());
+    assert!(admin.is_frozen());
     admin.mock_all_auths().set_frozen(&governor, &false);
 
     // Re-wiring is refused whoever asks: the governor gets the
@@ -693,7 +697,9 @@ fn migration_export_replay_refuses_and_freezes() {
     let core = direct(&f);
     core.mock_all_auths()
         .admin_apply(&f.admin_id, &f.governor, &AdminAction::BeginMigrationExport);
-    assert!(f.core.is_frozen());
+    assert!(f
+        .env
+        .as_contract(&f.core_id, || streampay_contract::stream::is_frozen(&f.env)));
     assert_eq!(
         code(core.mock_all_auths().try_admin_apply(
             &f.admin_id,

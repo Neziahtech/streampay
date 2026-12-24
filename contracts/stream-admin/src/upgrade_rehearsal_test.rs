@@ -230,7 +230,7 @@ fn upgrade_rehearsal_happy_path_preserves_funds_and_accrual() {
 
     // Deploy pair + wire is done by the fixture; assert the starting pair.
     assert_eq!(f.admin.core_contract(), f.core_id);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(f.core.schema_version(), INITIAL_SCHEMA_VERSION);
 
     // Create a mid-accrual stream, settle part of it, and record exact state.
@@ -259,7 +259,7 @@ fn upgrade_rehearsal_happy_path_preserves_funds_and_accrual() {
         .mock_all_auths()
         .propose_rate_change(&f.sender, &stream_id, &500i128);
     f.admin.mock_all_auths().set_frozen(&f.governor, &true);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
 
     // While frozen, every value-moving path is blocked before any state change.
     let escrow_frozen = contract_escrow(&f);
@@ -317,7 +317,7 @@ fn upgrade_rehearsal_happy_path_preserves_funds_and_accrual() {
         GovernanceAction::ProposeUpgrade(core_hash.clone(), MIN_UPGRADE_DELAY_SECONDS),
     );
     assert_eq!(
-        f.core
+        f.admin
             .pending_upgrade()
             .expect("upgrade pending")
             .new_wasm_hash,
@@ -332,13 +332,13 @@ fn upgrade_rehearsal_happy_path_preserves_funds_and_accrual() {
         &signer_b,
         GovernanceAction::ExecuteUpgrade,
     );
-    assert_eq!(f.core.pending_upgrade(), None);
-    assert!(f.core.is_frozen(), "upgrade keeps the freeze in place");
+    assert_eq!(f.admin.pending_upgrade(), None);
+    assert!(f.admin.is_frozen(), "upgrade keeps the freeze in place");
     assert!(!f.admin.governance_proposal(&unfreeze_id).unwrap().executed);
 
     // After the core Wasm swap, the old admin still reads and drives the core.
     assert_eq!(f.admin.core_contract(), f.core_id);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
     assert_eq!(f.core.get_stream(&stream_id), before);
     assert_eq!(contract_escrow(&f), escrow_pre);
     assert!(f.admin.pending_rate_change(&stream_id).is_some());
@@ -358,7 +358,7 @@ fn upgrade_rehearsal_happy_path_preserves_funds_and_accrual() {
     assert_eq!(f.core.get_stream(&stream_id), before);
 
     execute_proposal(&f, unfreeze_id);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(contract_escrow(&f), escrow_pre);
     assert_eq!(recipient_balance(&f), recipient_pre);
     assert_eq!(sender_balance(&f), sender_pre);
@@ -483,7 +483,7 @@ fn upgrade_rehearsal_skew_and_wiring_mismatches_fail_before_value_moves() {
             .unwrap(),
         StreamError::NotAuthorized
     );
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_untouched(&f);
 
     // 3. admin wired to wrong core: core refuses the mismatched pair at wiring.
@@ -512,8 +512,8 @@ fn upgrade_rehearsal_skew_and_wiring_mismatches_fail_before_value_moves() {
     wrong_core_client
         .mock_all_auths()
         .set_frozen(&f.governor, &true);
-    assert!(other_core_client.is_frozen());
-    assert!(!f.core.is_frozen());
+    assert!(wrong_core_client.is_frozen());
+    assert!(!f.admin.is_frozen());
     wrong_core_client
         .mock_all_auths()
         .set_frozen(&f.governor, &false);
@@ -533,13 +533,13 @@ fn upgrade_rehearsal_skew_and_wiring_mismatches_fail_before_value_moves() {
             .unwrap(),
         StreamError::NotAuthorized
     );
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_untouched(&f);
     // A valid admin contract that targets a different core cannot touch this one.
     let _ = wrong_core_client
         .mock_all_auths()
         .try_set_frozen(&f.governor, &true);
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     wrong_core_client
         .mock_all_auths()
         .set_frozen(&f.governor, &false);
@@ -595,7 +595,7 @@ fn upgrade_rehearsal_skew_and_wiring_mismatches_fail_before_value_moves() {
         GovernanceAction::ExecuteUpgrade,
     );
     assert_eq!(f.admin.core_contract(), f.core_id);
-    assert!(f.core.is_frozen());
+    assert!(f.admin.is_frozen());
     assert_eq!(contract_escrow(&f), escrow);
     assert_eq!(f.core.get_stream(&stream_id), before_stream);
     assert_eq!(f.core.get_stream(&stream_id).status, StreamStatus::Active);
@@ -628,8 +628,8 @@ fn upgrade_rehearsal_interrupted_upgrade_and_restart_recover_exactly() {
         GovernanceAction::ProposeUpgrade(core_hash.clone(), MIN_UPGRADE_DELAY_SECONDS),
     );
     f.advance_time(MIN_UPGRADE_DELAY_SECONDS + 1);
-    assert!(f.core.is_frozen());
-    assert!(f.core.pending_upgrade().is_some());
+    assert!(f.admin.is_frozen());
+    assert!(f.admin.pending_upgrade().is_some());
     assert_eq!(contract_escrow(&f), escrow);
     assert_eq!(f.core.get_stream(&stream_a), before_a);
     assert_eq!(f.core.get_stream(&stream_b), before_b);
@@ -642,8 +642,8 @@ fn upgrade_rehearsal_interrupted_upgrade_and_restart_recover_exactly() {
         &signer_b,
         GovernanceAction::ExecuteUpgrade,
     );
-    assert_eq!(f.core.pending_upgrade(), None);
-    assert!(f.core.is_frozen());
+    assert_eq!(f.admin.pending_upgrade(), None);
+    assert!(f.admin.is_frozen());
     assert_eq!(f.core.schema_version(), INITIAL_SCHEMA_VERSION);
 
     // First migration batch succeeds, then the process dies again before the
@@ -682,7 +682,7 @@ fn upgrade_rehearsal_interrupted_upgrade_and_restart_recover_exactly() {
         &signer_b,
         GovernanceAction::SetFrozen(false),
     );
-    assert!(!f.core.is_frozen());
+    assert!(!f.admin.is_frozen());
     assert_eq!(f.core.get_stream(&stream_a), before_a);
     assert_eq!(f.core.get_stream(&stream_b), before_b);
     assert_eq!(contract_escrow(&f), escrow);
