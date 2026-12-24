@@ -12,6 +12,7 @@ from streampay import SPEC_FINGERPRINT, StreamPayError, decode_event_xdr  # noqa
 from streampay.conformance import decode_vector  # noqa: E402
 from streampay_readonly import (  # noqa: E402
     ContractError,
+    AdminReadClient,
     ReadClient,
     ScVal,
     StreamError,
@@ -162,7 +163,7 @@ class ReadOnlyConformanceTest(unittest.TestCase):
 
     def test_empty_read_result_decodes_through_the_client(self) -> None:
         transport = FixtureTransport(ScVal("u64", 0).to_xdr())
-        self.assertEqual(ReadClient(transport).total_streams(), 0)
+        self.assertEqual(AdminReadClient(transport).total_streams(), 0)
 
     def test_contract_error_cannot_decode_as_a_successful_stream(self) -> None:
         vector = next(vector for vector in load_vectors() if vector["name"] == "error-not-active")
