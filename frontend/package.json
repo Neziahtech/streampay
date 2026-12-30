@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@albedo-link/intent": "^0.13.0",
-    "@stellar/freighter-api": "^6.0.1",
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0",
     "intl-messageformat": "^12.2.0",
     "next": "^16.4.5",
