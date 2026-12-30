@@ -1657,9 +1657,9 @@ dependencies = [
 
 [[package]]
 name = "jsonschema"
-version = "0.66.1"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c61a58bdc092eb91bc2b8753f82109b0a317b892cc74da6e56141375da9326b"
+checksum = "061b5844292e0a0d04dd380535a212efb4bf30a8fc1bb08bbef2a91f2dd880fd"
 dependencies = [
  "ahash",
  "bytecount",
@@ -1685,9 +1685,9 @@ dependencies = [
 
 [[package]]
 name = "jsonschema-graph"
-version = "0.66.1"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad5e5b98294f58c524d65562fed8c6d50c6326f4d85bccebe2407e96a004a393"
+checksum = "562c65aecec1eaa9953d8e7bda8d1c45a62f99a25604bd40d7fb25013c9f185d"
 dependencies = [
  "ahash",
  "jsonschema-value",
@@ -1697,18 +1697,18 @@ dependencies = [
 
 [[package]]
 name = "jsonschema-regex"
-version = "0.66.1"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f85528c391db0b0197f06b8ebae6e75896619651f94af94d0328488bbda0cad5"
+checksum = "5b5be83ca0dc377cc2faa38cfe82265c72a27fb84f520c86f0c3840624320b45"
 dependencies = [
  "regex-syntax",
 ]
 
 [[package]]
 name = "jsonschema-value"
-version = "0.66.1"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a339befdd8d68a7f4c4d0a68cd31daf31808a292395a9a48d193c7cd02fa066"
+checksum = "19679c4dfd7c10a27432b8159b09c5ab068b16e3f4d345553923cf52b5faaec2"
 dependencies = [
  "ahash",
  "bytecount",
@@ -2259,9 +2259,9 @@ dependencies = [
 
 [[package]]
 name = "referencing"
-version = "0.66.1"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfcf808dd79a497cf7fac45f1035de324b0a5e2b1da251f63bc7aef1590e6fd5"
+checksum = "99d1575e5d3d1e095cf0ef4921d921074813f9599aa22ce3b2b9ed70a07d7c2d"
 dependencies = [
  "ahash",
  "fluent-uri",
@@ -2788,9 +2788,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-ledger-snapshot"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5367bacca306345a0a2ad2b64f52862ac11f94fd1a51ea889c3f3aec3e9b8d1"
+checksum = "e5b25d7d43a31decb73cbe10ab8710faed60dbcfb859c1ca5c021700a53fc8fa"
 dependencies = [
  "serde",
  "serde_json",
@@ -2802,9 +2802,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-meta"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cde104af3149c6a19b07c9a2ecba4c3e0747c965e248ffcee838c763fe97c45"
+checksum = "28d6db2c6cc4bf4ba903f4b5ae573062a537bed7d7921ee5bd41a37c4b52644a"
 dependencies = [
  "stellar-xdr",
  "thiserror 1.0.69",
@@ -2813,9 +2813,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-sdk"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80af0935fffbfbc58a2ea9ff69ad2922fbc7f5253748f5d8b00803837d6c0bc5"
+checksum = "8c35c9cae6129b65e43e80e3780bcb4091583a10f4065d829acd71207ef3c357"
 dependencies = [
  "arbitrary",
  "bytes-lit",
@@ -2840,9 +2840,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-sdk-macros"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9c86878bfeec9644a79a108bb19ea47b78454fba15fc80b9139eb3a2c97da8e"
+checksum = "c91912855b33305726f701aa76a5a01ea50995a69a2e7703827d8b9153451009"
 dependencies = [
  "darling 0.20.11",
  "heck",
@@ -2860,9 +2860,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-spec"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b3a65a9bc1f459a3a3d7fa49b527ebeee4d56b9b3ae810b702afda7db529a1"
+checksum = "5df55fa481f403a3c8dc6b1a80c699aaf5348af2e22518da5d88ffc9cff68e3b"
 dependencies = [
  "base64 0.22.1",
  "stellar-xdr",
@@ -2872,9 +2872,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-spec-rust"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a17cdc378fbcadeb33db717f4704e1a033dc30ce63506ba23980ca2e08347359"
+checksum = "c02c452d59b198fb34dd7eedde99469ee554597ed9cfb181867cc9174f9f7510"
 dependencies = [
  "prettyplease",
  "proc-macro2",
