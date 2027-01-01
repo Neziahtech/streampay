@@ -40,8 +40,8 @@
     "web-vitals": "^6.2.3"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@storybook/nextjs-vite": "11.0.7",
+    "@playwright/test": "1.66.1",
+    "@storybook/nextjs-vite": "11.1.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/jsdom": "30.0.0",
@@ -52,7 +52,7 @@
     "eslint": "^10.16.0",
     "eslint-config-next": "^16.5.3",
     "jsdom": "31.0.1",
-    "storybook": "11.0.7",
+    "storybook": "11.1.0",
     "typescript": "^6.0.3",
     "vite": "8.4.6",
     "vitest": "^5.1.2"
