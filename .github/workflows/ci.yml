@@ -1519,7 +1519,7 @@ jobs:
     # must equal the @playwright/test version pinned in frontend/package.json
     # (checked below); bump both together and re-render the baselines.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     defaults:
       run:
         working-directory: frontend
